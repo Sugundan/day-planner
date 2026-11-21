@@ -1032,6 +1032,15 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
         <div id="bk-msg"></div>
       </div>
       <div class="card">
+        <div class="card-title"><i class="ti ti-mail"></i> Planner emails</div>
+        <div class="slp-sub" style="padding:0 0 10px">Two emails go to your Google account around 5 am: every <b>Sunday</b> with this week’s Monday–Saturday (so you can plan the new week), and on the <b>last day of each month</b> with the whole month. Each comes as CSV files that are easy to paste into an AI: one row per day, intentions and reviews, habits, time slots and goals. Needs the updated apps-script.gs (see the setup notes at the top of it).</div>
+        <label class="bk-row"><input type="checkbox" id="wk-auto" onchange="ls('tm_feed_auto',this.checked?'':'off')"/> Keep the data up to date in my Sheet</label>
+        <div class="slp-sub" id="wk-status" style="padding:6px 0 10px"></div>
+        <button class="btn-primary" id="wk-now" onclick="emailNow('week')"><i class="ti ti-mail-forward"></i> Email this week (Mon–Sat) now</button>
+        <button class="btn-secondary" id="wk-now-m" onclick="emailNow('month')"><i class="ti ti-calendar-month"></i> Email this month now</button>
+        <div id="wk-msg"></div>
+      </div>
+      <div class="card">
         <div class="card-title"><i class="ti ti-history"></i> Safety copies</div>
         <div class="slp-sub" style="padding:0 0 10px">If a day was ever replaced or shortened (for example after editing on two devices), the older version is kept here so you can put it back.</div>
         <button class="btn-secondary" onclick="loadSafety()"><i class="ti ti-list-search"></i> Show safety copies</button>
@@ -1129,7 +1138,7 @@ let schedView = 'all';
 const WKSHORT={mgr:'Manager',ic:'IC',adm:'Admin',del:'Delegate',dis:'Distraction',brk:'Break'};
 const WKBTN={mgr:'Mgr',ic:'IC',adm:'Admin',del:'Deleg',dis:'Distr',brk:'Break'};   // short labels for the narrow time column
 const WKCATS=[['mgr','Manager task'],['ic','IC task'],['adm','Admin task'],['del','To delegate'],['dis','Distraction'],['brk','Break']];
-const MAXPTS=10;
+const MAXPTS=25;
 const KMETA={work:{lbl:'Work',ic:'ti-briefcase',ph:'What must move forward at work today…'},life:{lbl:'Life',ic:'ti-home',ph:'What matters most outside work today…'}};
 let lastAutoToday=null; // the "today" we auto-set in the date picker
 const PT_ST=['done','partial','missed'];
@@ -3374,6 +3383,7 @@ function bkStatus(){
   e.textContent=at?`Last backup: ${new Date(at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · ${n||0} days`:'No backup yet.';
   if(ls('tm_sheet_open')==='1')e.textContent+=' · WARNING: your Sheet script has no access key, anyone with its link can read it. Set ACCESS_KEY in the script.';
   const c=document.getElementById('bk-auto');if(c)c.checked=ls('tm_bk_auto')!=='off';
+  if(typeof wkStatus==='function')wkStatus();
 }
 // Only well-formed slots survive an import: keys like 11:00-11:30, plain objects, text fields as text.
 function cleanSlots(raw){
@@ -3564,6 +3574,100 @@ function autoBackup(){
   runBackup(false);
 }
 setInterval(autoBackup,15000);
+
+// ── Planner emails: keep the last 5 weeks of data in a "Weekly Feed" tab; the Apps Script emails this week's Mon–Sat (Sundays) and the month (last day) from it ──
+const FEED_TAB='Weekly Feed',SLOT_HDR=['Date','Category','Slot','Plan','Done','Status','WorkType','Used well'];
+let feedBusy=false,feedVer=0,feedVerAt=0;   // feedVer: 0 unknown, 1 script has the weekly email, -1 old script
+function feedSig(str){let h=5381;for(let i=0;i<str.length;i++)h=((h<<5)+h+str.charCodeAt(i))|0;return h+':'+str.length;}
+function buildFeedRows(){
+  const dks=[];{const t=new Date();for(let i=34;i>=0;i--){const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()-i);dks.push(ymd(d));}}
+  const out=[],H=(sec,hdr)=>out.push([sec,'','',JSON.stringify(hdr)]);
+  H('summary',DAY_HDR);H('review',REVIEW_HDR);H('habits',HABIT_HDR);H('slots',SLOT_HDR);H('goals',GOAL_HDR);
+  let days=0;
+  dks.forEach(dk=>{
+    const d=dayDataFor(dk);if(!d)return;
+    const hasSlots=dayHasContent(d.slots),hasInt=intentHasContent(normIntent(d.intent));
+    if(!hasSlots&&!hasInt&&!dayHasMeta(d))return;
+    days++;
+    out.push(['summary',dk,dk,JSON.stringify(buildDaySummaryRow(dk,d))]);
+    buildReviewRows(dk,d).forEach(r=>out.push(['review',dk,dk,JSON.stringify(r)]));
+    if(hasSlots)buildDayRows(dk,d).filter(r=>r[3]||r[4]).forEach(r=>out.push(['slots',dk,dk,JSON.stringify(r)]));
+  });
+  buildHabitRows(dks).forEach(x=>out.push(['habits',x.dk,x.dk,JSON.stringify(x.row)]));
+  Object.keys(periods).sort().forEach(key=>{
+    const P=periods[key];if(!pHas(P)&&!P.work.d&&!P.life.d)return;
+    const {s,e}=periodRange(key);if(ymd(e)<dks[0]||ymd(s)>dks[dks.length-1])return;
+    buildGoalRows(key,P).forEach(r=>out.push(['goals',ymd(s),ymd(e),JSON.stringify(r)]));
+  });
+  return{rows:out,days};
+}
+async function feedScriptOk(force){
+  const url=bkUrl();
+  if(!force&&feedVer!==0&&Date.now()-feedVerAt<(feedVer===1?36e5:18e5))return feedVer===1;
+  let hello='';try{hello=await (await fetch(url)).text();}catch(e){throw new Error('Could not reach the Apps Script URL.');}
+  feedVer=/weekly email/i.test(hello)?1:-1;feedVerAt=Date.now();
+  return feedVer===1;
+}
+// manual=true: always sends and throws on any problem; manual=false: only when the data changed
+async function pushFeed(manual){
+  const url=bkUrl();
+  if(!sheetUrlOk(url))throw new Error('Paste your Apps Script URL in the export box above first.');
+  if(!uid||!hydrated||(layout2&&!daysHydrated)||migBusy)throw new Error('Your cloud data is still loading. Try again in a moment.');
+  if(feedBusy)throw new Error('busy');
+  if(!(await feedScriptOk(manual)))throw new Error('Your Apps Script is the old version. Paste the new apps-script.gs, run setupWeeklyEmail once, then Deploy → Manage deployments → Edit → New version → Deploy. The URL stays the same.');
+  const f=buildFeedRows();
+  if(!f.days)throw new Error('There is nothing to send yet: no days with data in the last 5 weeks.');
+  const sig=feedSig(JSON.stringify(f.rows));
+  if(!manual&&ls('tm_feed_sig')===sig)return false;
+  feedBusy=true;
+  try{
+    const rows=[['meta','','',JSON.stringify({at:new Date().toISOString()})],...f.rows];
+    const r=await fetch(url,{method:'POST',body:JSON.stringify({action:'weeklyFeed',tabName:FEED_TAB,rows,key:sheetKey()}),headers:{'Content-Type':'text/plain;charset=utf-8'}});
+    const t=(await r.text()).trim();
+    if(!(r.ok&&t.startsWith('success')))throw new Error('The sheet did not accept the data: '+t.slice(0,140));
+    ls('tm_feed_sig',sig);ls('tm_feed_at',String(Date.now()));
+    wkStatus();return true;
+  }finally{feedBusy=false;}
+}
+let feedTry=0;
+function autoFeed(){
+  if(feedBusy||ls('tm_feed_auto')==='off'||!sheetUrlOk(bkUrl()))return;
+  if(Date.now()-bootAt<15000||isTyping())return;
+  if(Date.now()-feedTry<120000)return;
+  feedTry=Date.now();
+  pushFeed(false).catch(()=>{});
+}
+setInterval(autoFeed,30000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&Date.now()-feedTry>20000){feedTry=Date.now();if(!feedBusy&&ls('tm_feed_auto')!=='off'&&sheetUrlOk(bkUrl()))pushFeed(false).catch(()=>{});}});
+function wkStatus(){
+  const e=document.getElementById('wk-status');if(!e)return;
+  const at=Number(ls('tm_feed_at'))||0;
+  e.textContent=at?`Data last sent to your Sheet: ${new Date(at).toLocaleString('en-IN',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}`:'Data not sent to your Sheet yet.';
+  const c=document.getElementById('wk-auto');if(c)c.checked=ls('tm_feed_auto')!=='off';
+}
+function periodNow(kind){
+  const t=new Date(),y=t.getFullYear(),m=t.getMonth();
+  if(kind==='month')return{from:ymd(new Date(y,m,1)),to:ymd(new Date(y,m+1,0))};
+  const dow=(t.getDay()+6)%7;   // Mon 0 … Sun 6
+  const mon=dow===6?new Date(y,m,t.getDate()-6):new Date(y,m,t.getDate()-dow);   // on a Sunday: the Monday–Saturday that just ended
+  return{from:ymd(mon),to:ymd(new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+5))};
+}
+async function emailNow(kind){
+  const msg=document.getElementById('wk-msg'),b1=document.getElementById('wk-now'),b2=document.getElementById('wk-now-m');
+  const show=(m,c)=>{if(msg)msg.innerHTML=m?`<div class="msg ${c||'ok'}">${esc(m)}</div>`:'';};
+  if(b1.disabled)return;
+  b1.disabled=true;if(b2)b2.disabled=true;show('Sending…');
+  try{
+    await flushAll();
+    await pushFeed(true);
+    const {from,to}=periodNow(kind),url=bkUrl();
+    const r=await fetch(url,{method:'POST',body:JSON.stringify({action:kind==='month'?'emailMonth':'emailWeek',from,to,key:sheetKey()}),headers:{'Content-Type':'text/plain;charset=utf-8'}});
+    const t=(await r.text()).trim();
+    if(!(r.ok&&t.startsWith('success')))throw new Error(t.replace(/^error:\s*/i,'').slice(0,200)||'The email was not sent.');
+    show(`Sent ${kind==='month'?'this month':'this week'} (${from} to ${to}). Check your inbox.`);
+  }catch(e){show(e.message==='busy'?'Another send is in progress. Try again in a moment.':(e.message||'Could not send.'),'err');}
+  finally{b1.disabled=false;if(b2)b2.disabled=false;}
+}
 async function restoreBackup(tab,fileRows){
   if(bkBusy||!uid||!hydrated||(layout2&&!daysHydrated)){bkMsg('Your cloud data is still loading. Try again in a moment.','err');return;}
   if(!fileRows&&!sheetUrlOk(bkUrl())){bkMsg('Paste your Apps Script URL in the export box above first.','err');return;}
@@ -3744,9 +3848,11 @@ setInterval(lockTick,60000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lockTick();});
 // ── Week / Month / Year intentions: each is written on its own full page ──
 // Intention list used on the Day page and on Week / Month / Year: names outside, an icon opens the full page, new ones are typed in the box at the bottom
+// Display order: open intentions first, ticked (done) ones sink to the bottom; each group keeps the order you gave it
+function glOrder(g){const v=g.map((p,i)=>i).filter(i=>g[i].t.trim());return[...v.filter(i=>g[i].s!=='done'),...v.filter(i=>g[i].s==='done')];}
 function glList(kind,day,empty){
-  const key=gKey(kind,day),g=pts(key),vis=g.map((p,i)=>i).filter(i=>g[i].t.trim()),d=day?1:0;
-  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}</button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${n===0?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${n===vis.length-1?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
+  const key=gKey(kind,day),g=pts(key),vis=glOrder(g),d=day?1:0;
+  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}</button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||(g[vis[n-1]].s==='done')!==(g[i].s==='done'))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||(g[vis[n+1]].s==='done')!==(g[i].s==='done'))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
   const full=vis.length>=MAXPTS;
   return (rows||`<div class="rv-text empty" style="padding:10px 12px">${esc(empty)}</div>`)+(full?'':`<div class="gl-add"><input class="gl-in" id="gla-${key}" maxlength="200" enterkeyhint="done" placeholder="Add intention…" onkeydown="if(event.key==='Enter'){event.preventDefault();glAdd('${kind}',${d},this)}" onblur="glAdd('${kind}',${d},this,1)"><button class="gl-plus" onmousedown="event.preventDefault()" onclick="glAdd('${kind}',${d},this.previousElementSibling)" aria-label="Add"><i class="ti ti-plus"></i></button></div>`);
 }
@@ -3795,8 +3901,8 @@ function gedDelete(){
   document.getElementById('ged-text').value='';document.getElementById('ged-detail').value='';gedSave(false);
 }
 function gMove(kind,i,d,day){
-  const key=gKey(kind,day),g=pts(key),vis=g.map((p,x)=>x).filter(x=>g[x].t.trim()),pos=vis.indexOf(i),j=vis[pos+d];
-  if(pos<0||j===undefined)return;
+  const key=gKey(kind,day),g=pts(key),vis=glOrder(g),pos=vis.indexOf(i),j=vis[pos+d];
+  if(pos<0||j===undefined||(g[j].s==='done')!==(g[i].s==='done'))return;
   [g[i],g[j]]=[g[j],g[i]];touchList(key);rerenderFor(key);
 }
 </script>
