@@ -33,6 +33,12 @@
  *  The emails go to your own Google account. To send them somewhere else, put an address in WEEKLY_EMAIL below.
  *  Google runs time triggers "around" the hour, so each arrives some time between 5:00 and 6:00.
  *
+ * CALENDAR (new): the planner can show your Google Calendar meetings as fixed blocks in your day.
+ *  a. In the editor pick the function  authorizeCalendar  and click Run, then allow access to your calendar (Google only offers this service with full calendar
+ *     access, but this script only ever READS events; it never creates, changes or deletes anything).
+ *  b. Deploy → Manage deployments → Edit → New version → Deploy.
+ *  c. In the app: Settings → Google Calendar → turn on "Show my calendar meetings".
+ *
  * UPDATING FROM AN OLDER VERSION (needed for the daily backup):
  * paste this whole file over the old code, then
  * Deploy → Manage deployments → pencil (Edit) → Version: New version → Deploy.
@@ -50,6 +56,7 @@ function doPost(e) {
     var data = JSON.parse(e.postData.contents);
     if (!authed_(data.key)) return out('error: wrong access key');
     if (data.action === 'weeklyFeed') return out(saveFeed_(data.rows));
+    if (data.action === 'calendar') return out(calendarEvents_(data.from, data.to));
     if (data.action === 'emailWeek') return out(emailRange_('week', data.from, data.to));
     if (data.action === 'emailMonth') return out(emailRange_('month', data.from, data.to));
     var tabName = String(data.tabName || 'Daily Log');
@@ -150,7 +157,7 @@ function doGet(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
   }
-  return out('Planner receiver v2 is running. (weekly email v1) ' + (ACCESS_KEY ? '(access key required)' : 'WARNING: no access key set.'));
+  return out('Planner receiver v2 is running. (weekly email v1) (calendar v1) ' + (ACCESS_KEY ? '(access key required)' : 'WARNING: no access key set.'));
 }
 
 function out(msg) {
@@ -269,6 +276,9 @@ function emailRange_(kind, from, to) {
     });
     return cat + ' intentions: ' + n.t + ' set · ' + n.Achieved + ' achieved · ' + n.Partly + ' partly · ' + n.Missed + ' missed · ' + (n.t - n.Achieved - n.Partly - n.Missed) + ' not marked';
   };
+  var tn = 0, ta = 0;
+  (data.review || []).forEach(function (r) { if (r[2] === 'Intention' && r[6] === 'Top 3') { tn++; if (r[4] === 'Achieved') ta++; } });
+  var topLine = tn ? 'Top 3 intentions: ' + ta + ' of ' + tn + ' achieved' : '';
   var hd = 0, hn = 0;
   (data.habits || []).forEach(function (r) { if (r[6] === 'Skipped' || r[6] === 'Open') return; hn++; if (r[6] === 'Done') hd++; });
   var sw = [0, 0, 0, 0];
@@ -285,6 +295,7 @@ function emailRange_(kind, from, to) {
     '',
     line('Work'),
     line('Life'),
+    topLine,
     'Habits: ' + hd + ' of ' + hn + ' done',
     'Time slots: Work ' + sw[0] + ' of ' + sw[1] + ' done · Life ' + sw[2] + ' of ' + sw[3] + ' done',
     'Days with data: ' + data.summary.length + ' of ' + nDays,
@@ -333,4 +344,37 @@ function setupWeeklyEmail() {
   ScriptApp.newTrigger('sendWeeklyEmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(5).create();
   ScriptApp.newTrigger('sendMonthlyEmail').timeBased().everyDays(1).atHour(5).create();
   Logger.log('Done: weekly email every Sunday and monthly email on the last day of each month, around 5 am (' + Session.getScriptTimeZone() + ').');
+}
+
+
+// ───────────────────────── Google Calendar (read only) ─────────────────────────
+
+// Events of your main calendar from `from` to `to` (yyyy-MM-dd, at most 31 days). Declined events are left out.
+function calendarEvents_(from, to) {
+  var ok = /^\d{4}-\d{2}-\d{2}$/;
+  if (!ok.test(from || '')) return 'error: bad date';
+  if (!ok.test(to || '') || to < from) to = from;
+  var tz = Session.getScriptTimeZone();
+  var start = new Date(from + 'T00:00:00'), end = new Date(to + 'T23:59:59');
+  if (end - start > 31 * 86400000) return 'error: range too long';
+  var list = CalendarApp.getDefaultCalendar().getEvents(start, end), res = [];
+  list.forEach(function (e) {
+    var st = e.getMyStatus();
+    if (st === CalendarApp.GuestStatus.NO) return;
+    var ad = e.isAllDayEvent(), s = e.getStartTime(), en = e.getEndTime();
+    res.push({
+      t: String(e.getTitle() || '(no title)').slice(0, 80),
+      d: Utilities.formatDate(s, tz, 'yyyy-MM-dd'),
+      ed: Utilities.formatDate(ad ? new Date(en.getTime() - 1000) : en, tz, 'yyyy-MM-dd'),
+      s: ad ? '' : Utilities.formatDate(s, tz, 'HH:mm'),
+      e: ad ? '' : Utilities.formatDate(en, tz, 'HH:mm'),
+      ad: ad
+    });
+  });
+  return JSON.stringify({ ok: 1, events: res });
+}
+
+// Run this ONCE from the editor so Google asks you to allow calendar access
+function authorizeCalendar() {
+  Logger.log('Calendar access OK: ' + CalendarApp.getDefaultCalendar().getName());
 }

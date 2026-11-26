@@ -376,6 +376,16 @@ body.desk #ideal-container{display:block}
 .gl-tick.on .ti::before{opacity:1}
 .gl-row.is-done .gl-txt{text-decoration:line-through;color:var(--text3);font-weight:400}
 .gl-tick+.gl-txt{padding-left:8px}
+.gl-star{border:none;background:transparent;padding:8px 4px;cursor:pointer;display:flex;flex-shrink:0;color:var(--text3);font-size:18px}
+.gl-star.on{color:#F5A623}
+.gl-row.is-top{background:rgba(245,166,35,.09)}
+.gl-row.is-done .gl-star{opacity:.45}
+.cal-card{margin:0 0 10px;padding:10px 12px;border-radius:14px;background:rgba(66,133,244,.09);border:1px solid rgba(66,133,244,.22)}
+.cal-hd{font-size:12px;font-weight:700;color:#2a63c9;margin-bottom:4px;display:flex;align-items:center;gap:6px}
+.cal-row{display:flex;gap:10px;font-size:13px;padding:2px 0;color:var(--text)}
+.cal-t{flex:0 0 116px;color:var(--text2);font-variant-numeric:tabular-nums}
+.cal-chip{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#2a63c9;background:rgba(66,133,244,.13);border-left:3px solid #4285f4;border-radius:6px;padding:3px 8px;margin:4px 4px 0}
+.srow.busy{background:rgba(66,133,244,.05)}
 .rvp-del{border:none;background:transparent;color:var(--red);font-weight:700;font-family:inherit;font-size:14px;cursor:pointer;padding:10px}
 .rvp-nav{display:flex;gap:10px;margin-top:auto;padding-top:22px}
 .rvp-nav button{flex:1;margin:0}
@@ -878,7 +888,7 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
       <div class="dn-label" id="dn-label">
         <div class="dn-main" id="dn-main"></div>
         <div class="dn-sub" id="dn-sub"></div>
-        <input type="date" class="dn-input" id="date-pick" onchange="onDateChange()" onclick="try{this.showPicker()}catch(e){}" aria-label="Pick a date"/>
+        <input type="date" class="dn-input" id="date-pick" autocomplete="off" onchange="onDateChange()" onclick="try{this.showPicker()}catch(e){}" aria-label="Pick a date"/>
       </div>
       <button class="dn-arrow" onclick="shiftDay(1)" aria-label="Next day"><i class="ti ti-chevron-right"></i></button>
     </div>
@@ -1041,6 +1051,13 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
         <div id="wk-msg"></div>
       </div>
       <div class="card">
+        <div class="card-title"><i class="ti ti-calendar-event"></i> Google Calendar</div>
+        <div class="slp-sub" style="padding:0 0 10px">Show your meetings as fixed blue blocks in the schedule, so you plan around them. Your own Apps Script reads your calendar; the meetings are kept only on this device and are never saved to the cloud. Needs the updated apps-script.gs (see the setup notes at the top of it).</div>
+        <label class="bk-row"><input type="checkbox" id="cal-on" onchange="calToggle(this.checked)"/> Show my calendar meetings</label>
+        <div class="slp-sub" id="cal-status" style="padding:6px 0 10px"></div>
+        <button class="btn-secondary" onclick="calRefresh()"><i class="ti ti-refresh"></i> Refresh now</button>
+      </div>
+      <div class="card">
         <div class="card-title"><i class="ti ti-history"></i> Safety copies</div>
         <div class="slp-sub" style="padding:0 0 10px">If a day was ever replaced or shortened (for example after editing on two devices), the older version is kept here so you can put it back.</div>
         <button class="btn-secondary" onclick="loadSafety()"><i class="ti ti-list-search"></i> Show safety copies</button>
@@ -1143,7 +1160,7 @@ const KMETA={work:{lbl:'Work',ic:'ti-briefcase',ph:'What must move forward at wo
 let lastAutoToday=null; // the "today" we auto-set in the date picker
 const PT_ST=['done','partial','missed'];
 function normPts(a,oldTxt,oldSt){
-  if(Array.isArray(a))return a.map(x=>{const o={t:String((x&&x.t)||''),s:PT_ST.includes(x&&x.s)?x.s:'',c:String((x&&x.c)||'')};if(x&&x.d)o.d=String(x.d);if(x&&/^\d{4}-\d{2}-\d{2}$/.test(x.o||''))o.o=x.o;return o;});
+  if(Array.isArray(a))return a.map(x=>{const o={t:String((x&&x.t)||''),s:PT_ST.includes(x&&x.s)?x.s:'',c:String((x&&x.c)||'')};if(x&&x.d)o.d=String(x.d);if(x&&/^\d{4}-\d{2}-\d{2}$/.test(x.o||''))o.o=x.o;if(x&&x.st)o.st=1;return o;});
   if(typeof oldTxt==='string'&&oldTxt.trim())return[{t:oldTxt,s:PT_ST.includes(oldSt)?oldSt:'',c:''}];
   return[];
 }
@@ -1267,11 +1284,21 @@ function ls(k,v){
   catch(e){if(!lsWarned){lsWarned=true;try{toast('This phone\u2019s app storage is full, so offline copies may not be kept. Your cloud data is safe. Clearing old browser data for this site frees space.');}catch(e2){}}}
 }
 
-function dateKey(){
+// The day open on screen is the one whose data is in memory (loadedDk). The date box can disagree with it (for example a browser
+// that restores an old value into it on reopen), and then data of one day used to be saved under another. pickedKey() reads the box.
+function pickedKey(){
   const v=document.getElementById('date-pick');
   if(v&&v.value)return v.value;
   const n=new Date();
   return `${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`;
+}
+function dateKey(){return loadedDk||pickedKey();}
+// If the box shows a different day from the one loaded, trust the loaded data and put the box back in line.
+function healDatePick(){
+  const dp=document.getElementById('date-pick');
+  if(!dp||!loadedDk||dp.value===loadedDk)return;
+  console.warn('[date] date box showed',dp.value,'but',loadedDk,'is loaded: box reset');
+  dp.value=loadedDk;updateDateLabel();
 }
 
 function fmtDate(dk){
@@ -1284,9 +1311,85 @@ function fmtDate(dk){
    Structure: { idealSlots:{}, days:{'2026-07-02':{slots,dayTimes,isHoliday}, ...} }
    This avoids subcollections which require separate Firestore security rules. */
 
-// When was this day last edited on this device and not yet confirmed by the cloud? 0 = nothing pending.
-function unsyncedAt(dk){const v=ls('tm_unsynced_'+dk);if(!v)return 0;const n=Number(v);return n>1?n:1;}
+// Two tabs of the app on one device share localStorage, including the "unsaved edit" marker, but each tab keeps its OWN copy of the
+// day in memory. Without this, tab B saw tab A's pending marker, believed it was its own, and pushed its older copy over A's edit.
+const TAB_ID=Math.random().toString(36).slice(2,10),liveTabs=new Map();let tabsReady=false,tabBC=null;
+try{
+  tabBC=new BroadcastChannel('tm_tabs');
+  tabBC.onmessage=e=>{const m=e.data||{};if(!m.id||m.id===TAB_ID)return;if(m.t==='bye'){liveTabs.delete(m.id);return;}liveTabs.set(m.id,Date.now());if(m.t==='ping')tabBC.postMessage({t:'pong',id:TAB_ID});};
+  const pingTabs=()=>{try{tabBC.postMessage({t:'ping',id:TAB_ID});}catch(e){}};
+  pingTabs();setTimeout(()=>{tabsReady=true;},800);setInterval(pingTabs,10000);
+  window.addEventListener('pagehide',()=>{try{tabBC.postMessage({t:'bye',id:TAB_ID});}catch(e){}});
+}catch(e){}
+function otherTabLive(id){const t=liveTabs.get(id);return !!t&&Date.now()-t<30000;}
+// When was this day last edited on this device and not yet confirmed by the cloud? 0 = nothing pending (or pending in ANOTHER open tab, which saves it itself).
+function unsyncedAt(dk){
+  const v=ls('tm_unsynced_'+dk);if(!v)return 0;
+  const by=ls('tm_unsyncedby_'+dk);
+  if(by&&by!==TAB_ID&&tabsReady&&otherTabLive(by))return 0;
+  const n=Number(v);return n>1?n:1;
+}
 // Does the cloud copy carry a newer save (from another device) than this device's pending edit?
+// ── Google Calendar meetings: read by your own Apps Script, shown as fixed blocks in the schedule, never saved to the cloud ──
+let calMem={},calBusy=false,calVer=0,calVerAt=0,calInfo={at:0,err:''};
+function calOn(){return ls('tm_cal')==='on'&&sheetUrlOk(bkUrl());}
+(function(){try{const o=JSON.parse(ls('tm_cal_ev')||'{}');if(o&&typeof o==='object')calMem=o;}catch(e){}})();
+function calSaveMem(){const keep={},t0=ymd(new Date(Date.now()-3*86400000));Object.keys(calMem).forEach(k=>{if(k>=t0)keep[k]=calMem[k];});calMem=keep;try{ls('tm_cal_ev',JSON.stringify(keep));}catch(e){}}
+function calFor(dk){const c=calMem[dk];return c&&Array.isArray(c.ev)?c.ev:[];}
+function calMin(t){const [h,m]=String(t||'0:0').split(':').map(Number);return h*60+(m||0);}
+function calSlotEvents(t){
+  if(!calOn())return[];
+  const [a,b]=t.split('-'),sa=calMin(a);let sb=calMin(b);if(sb<=sa)sb+=1440;
+  return calFor(dateKey()).filter(e=>!e.ad&&calMin(e.s)<sb&&calMin(e.e)>sa);
+}
+function calCardHtml(){
+  if(!calOn())return'';
+  const ev=calFor(dateKey());if(!ev.length)return'';
+  const ad=ev.filter(e=>e.ad),tm=ev.filter(e=>!e.ad).sort((a,b)=>calMin(a.s)-calMin(b.s));
+  return`<div class="cal-card"><div class="cal-hd"><i class="ti ti-calendar-event"></i> Meetings (${ev.length})</div>`
+    +ad.map(e=>`<div class="cal-row"><span class="cal-t">All day</span><span>${esc(e.t)}</span></div>`).join('')
+    +tm.map(e=>`<div class="cal-row"><span class="cal-t">${fmt12(e.s)} – ${fmt12(e.e==='24:00'?'00:00':e.e)}</span><span>${esc(e.t)}</span></div>`).join('')+`</div>`;
+}
+async function calScriptOk(force){
+  if(!force&&calVer!==0&&Date.now()-calVerAt<(calVer===1?36e5:18e5))return calVer===1;
+  let hello='';try{hello=await (await fetch(bkUrl())).text();}catch(e){throw new Error('Could not reach the Apps Script URL.');}
+  calVer=/calendar v1/i.test(hello)?1:-1;calVerAt=Date.now();return calVer===1;
+}
+function calRender(dk,tries){
+  if(dk!==dateKey())return;
+  if(isTyping()&&(tries||0)<6){setTimeout(()=>calRender(dk,(tries||0)+1),2500);return;}
+  renderSched();
+}
+async function calLoad(dk,force){
+  if(!calOn()||calBusy)return;
+  const c=calMem[dk];if(!force&&c&&Date.now()-c.at<600000)return;
+  calBusy=true;
+  try{
+    if(!(await calScriptOk(force)))throw new Error('Your Apps Script is the old version. Paste the new apps-script.gs, run authorizeCalendar once, then Deploy → Manage deployments → Edit → New version → Deploy.');
+    const r=await fetch(bkUrl(),{method:'POST',body:JSON.stringify({action:'calendar',from:dk,to:dk,key:sheetKey()}),headers:{'Content-Type':'text/plain;charset=utf-8'}});
+    const t=(await r.text()).trim();
+    if(!t.startsWith('{'))throw new Error(t.replace(/^error:\s*/i,'').slice(0,200)||'No answer from the script.');
+    const j=JSON.parse(t),ev=[];
+    (j.events||[]).forEach(e=>{
+      if(!(e.d<=dk&&dk<=e.ed))return;
+      if(e.ad)ev.push({t:String(e.t||'(no title)'),ad:true});
+      else ev.push({t:String(e.t||'(no title)'),s:e.d===dk?e.s:'00:00',e:e.ed===dk?e.e:'24:00'});
+    });
+    calMem[dk]={at:Date.now(),ev};calSaveMem();calInfo={at:Date.now(),err:''};
+    calRender(dk);
+  }catch(e){calInfo.err=e.message||'Could not load the calendar.';}
+  finally{calBusy=false;calStatus();}
+}
+function calStatus(){
+  const e=document.getElementById('cal-status'),c=document.getElementById('cal-on');
+  if(c)c.checked=ls('tm_cal')==='on';
+  if(!e)return;
+  if(calInfo.err){e.innerHTML=`<span style="color:var(--red)">${esc(calInfo.err)}</span>`;return;}
+  const n=calFor(dateKey()).length,at=calMem[dateKey()]&&calMem[dateKey()].at;
+  e.textContent=ls('tm_cal')!=='on'?'Off.':(at?`Updated ${new Date(at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})} · ${n} meeting${n===1?'':'s'} on the open day`:'Waiting for the first update…');
+}
+function calToggle(on){ls('tm_cal',on?'on':'off');calInfo.err='';calStatus();if(on)calLoad(dateKey(),true);else renderSched();}
+function calRefresh(){if(!calOn()){calInfo.err='Turn on "Show my calendar meetings" first (and add your Apps Script URL above).';calStatus();return;}calInfo.err='';calLoad(dateKey(),true);}
 function remoteIsNewer(dk,remote){
   const u=remote&&remote.updatedAt,ms=u&&typeof u.toMillis==='function'?u.toMillis():(typeof u==='number'?u:0);
   return !!ms&&ms>unsyncedAt(dk)+2000;
@@ -1519,6 +1622,7 @@ function applyRemote(d){
     // outgoing copy in localStorage (tm_bak_<date>) so it's recoverable.
     if(dayHasContent(slots))ls('tm_bak_'+dk,JSON.stringify(slots));
     slots=inSlots;intent=inIntent;dayTimes=inTimes;isHoliday=inHol;
+    if(dk===ymd(new Date()))ls('tm_times',JSON.stringify({dayTimes}));   // the next reload then starts from today's real times, not an older day's
     ls(`tm_${dk}`,JSON.stringify(slots));ls('tm_int_'+dk,JSON.stringify(intent));
     renderSched();
   }
@@ -1589,6 +1693,7 @@ function startDaysListener(){
     remoteDays=Object.assign({},oldDays,m);remotePcol=pm;pcolHydrated=true;
     mergePeriodsL2();
     applyRemote(docView());
+    if(first)updateOverdueBadge();
     if(first)setTimeout(pruneLocal,3000);
     if(first){
       if(dirty)syncDay();
@@ -1797,6 +1902,7 @@ window.addEventListener('pagehide',flushAll);
 // they're actively typing right at midnight, skip this cycle and let the
 // next check (next minute, or next time they background/foreground) catch it.
 function checkDateRollover(){
+  healDatePick();
   if(isTyping())return;
   const n=new Date();
   const realToday=`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`;
@@ -1902,7 +2008,7 @@ function onDateChange(){
   // state — writeDayNow snapshots the payload synchronously, so the old
   // day's edits are captured before `slots` is replaced below.
   if(fbSaveT){clearTimeout(fbSaveT);fbSaveT=null;writeDayNow().catch(()=>{});}
-  const dk=dateKey();
+  const dk=pickedKey();loadedDk=dk;
   slots={};intent=loadIntentLocal(dk);rvNote={};selSet.clear();updateDateLabel();
   try{const d=JSON.parse(ls('tm_times')||'{}');if(d.dayTimes)dayTimes={...DEF,...d.dayTimes};}catch(e){}
   isHoliday=ls('tm_hol_'+dk)==='1';
@@ -1912,6 +2018,7 @@ function onDateChange(){
   if(layout2&&daysHydrated&&dk<winStart())document.body.classList.add('day-loading');   // older day: locked for a moment until its cloud copy is in, so nothing typed can overwrite it
   // Render immediately from local cache — never leave stale data on screen
   buildSlots();renderSched();renderIdeal();
+  calLoad(dk);
   // Then patch from Firestore when it arrives
   if(uid){
     const readP=(layout2&&daysHydrated)?ensureDay(dk).then(()=>{if(dateKey()===dk)document.body.classList.remove('day-loading');return null;}):db.collection('time-mgmt').doc(uid).get();
@@ -1943,6 +2050,7 @@ function onDateChange(){
       }
       slots=inSlots;intent=inIntent;ls('tm_int_'+dk,JSON.stringify(intent));
       if(dayData.dayTimes)dayTimes={...DEF,...dayData.dayTimes};
+      if(dk===ymd(new Date())&&dayData.dayTimes)ls('tm_times',JSON.stringify({dayTimes}));
       isHoliday=!!dayData.isHoliday;
       ls(`tm_${dk}`,JSON.stringify(slots));
       buildSlots();renderSched();renderIdeal();
@@ -1983,6 +2091,7 @@ function save(){
   ls('tm_int_'+dk,JSON.stringify(intent));
   if(!dirty)return;   // a blur or tap with no real edit must never mark the day as 'unsynced' (that marker means "my copy is newer")
   ls('tm_unsynced_'+dk,String(Date.now())); // time of the last local edit; cleared only when the cloud write succeeds
+  ls('tm_unsyncedby_'+dk,TAB_ID);   // which open tab holds that pending edit
   syncDay();
 }
 function saveIdeal(){
@@ -2122,12 +2231,13 @@ function slotRow(t,isWork){
   const [st,en]=t.split('-');
   const hasPlan=(s.plan||'').trim();
   const skipped=!!s.skip&&!(s.done||'').trim();
-  const cls=isDone(s)?('srow done-row'+(skipped?' skip-row':'')):(hasPlan?'srow planned':'srow');
+  const cls=(isDone(s)?('srow done-row'+(skipped?' skip-row':'')):(hasPlan?'srow planned':'srow'))+(calSlotEvents(t).length?' busy':'');
   const anch=ANCH[st]?`<span class="badge">${ANCH[st]}</span>`:'';
+  const cev=calSlotEvents(t),calChip=cev.length?`<div class="cal-chip"><i class="ti ti-calendar-event"></i>${cev.map(e=>esc(e.t)).join(' · ')}</div>`:'';
   const doneCell=showDone?`<div class="scell${!isWork?' last':''}"><div style="display:flex;flex-direction:column;width:100%"><textarea class="sta" rows="1" maxlength="500" oninput="updSlot('${t}','done',this.value);autoGrow(this)" onblur="save()">${esc(s.done)}</textarea></div></div>`:'';
   return`<div class="${cls}${showDone?' with-done':''}${selMode&&selSet.has(t)?' sel-on':''}" id="sr-${t.replace(/:/g,'')}" data-t="${t}"${s.rec?' data-rec="1"':''}>
     <div class="stime">${st}<small>${en}</small>${anch}${selMode?selBox(t)+useBtn(t,s,1):useBtn(t,s)}</div>
-    <div class="scell"><textarea class="sta" rows="1" maxlength="500" oninput="updSlot('${t}','plan',this.value);autoGrow(this)" onblur="save()">${esc(s.plan)}</textarea></div>
+    <div class="scell">${calChip}<textarea class="sta" rows="1" maxlength="500" oninput="updSlot('${t}','plan',this.value);autoGrow(this)" onblur="save()">${esc(s.plan)}</textarea></div>
     ${doneCell}
     <div class="sactions"><button class="scheck" onclick="tickSlot('${t}')"><span class="circ"><i class="ti ${skipped?'ti-minus':'ti-check'}"></i></span></button><button class="sskip" title="Skip — count as done, no details" onclick="skipSlot('${t}')"><i class="ti ti-ban"></i></button></div>
   </div>`;
@@ -2188,7 +2298,7 @@ function renderSched(){
   const el=document.getElementById('sched-container');if(!el)return;
   applyRecurring();
   buildSlots();
-  let h='';
+  let h=calCardHtml();
   if(schedView==='all'){
     h+=timeCard('sched',dayTimes);
     h+=toggleBar('Holiday / Day off','ti-beach',isHoliday,'toggleHoliday');
@@ -2477,16 +2587,16 @@ const STLBL={done:'Achieved',partial:'Partly',missed:'Missed'};
 const HABIT_HDR=['Date','Weekday','Category','Habit','Type','Target','Status','Amount','Streak'];
 const REVIEW_HDR=['Date','Category','Type','Item','Status','Comment'];
 const GOAL_HDR=['Period type','Period','Dates','Category','Type','Item','Status','Comment'];
-function buildReviewRows(dk,d){
-  const it=normIntent(d.intent),date=fmtDate(dk),out=[];
+function buildReviewRows(dk,d,withTop){
+  const it=normIntent(d.intent),date=fmtDate(dk),out=[],top=new Set();
   [['Work','work'],['Life','life']].forEach(([cat,k])=>{
-    it[k].forEach(p=>{if(p.t.trim()){out.push([date,cat,'Intention',p.t.trim(),STLBL[p.s]||'',(p.c||'').trim()]);if((p.d||'').trim())out.push([date,cat,'Intention detail',p.d.trim(),'','']);}});
+    it[k].forEach(p=>{if(p.t.trim()){const row=[date,cat,'Intention',p.t.trim(),STLBL[p.s]||'',(p.c||'').trim()];if(p.st)top.add(row);out.push(row);if((p.d||'').trim())out.push([date,cat,'Intention detail',p.d.trim(),'','']);}});
     it[k+'Extra'].forEach(p=>{if(p.t.trim())out.push([date,cat,'Other thing done',p.t.trim(),'','']);});
     const sm=(it[k+'Summary']||'').trim();if(sm)out.push([date,cat,'Summary',sm,'','']);
     const en=(it[k+'Energy']||'').trim(),dr=(it[k+'Drain']||'').trim();if(en)out.push([date,cat,'Energised me',en,'','']);if(dr)out.push([date,cat,'Did not energise me',dr,'','']);
     if(it[k+'Reviewed'])out.push([date,cat,'Review','Done','','']);
   });
-  return out;
+  return withTop?out.map(r=>[...r,top.has(r)?'Top 3':'']):out;
 }
 
 const DAY_HDR=['Date','Weekday','Day type','Wake','Work start','Work end','Sleep','Work slots done','Work slots total','Life slots done','Life slots total','Work intentions','Life intentions','Work other things done','Life other things done','Work summary','Life summary','Slots well utilised','Total slots','Work slots well utilised','Life slots well utilised','Time review done'];
@@ -3298,7 +3408,10 @@ function overdueItems(){
   return out.sort((a,b)=>a.end<b.end?-1:a.end>b.end?1:0);
 }
 function updateOverdueBadge(){
-  const n=overdueItems().length,b=document.getElementById('od-badge');renderOverdue();
+  // Until the cloud days have arrived, every day looks unreviewed and the count jumps (the red "73" flash after a reload). Wait for them (or 8 s, e.g. offline).
+  const b=document.getElementById('od-badge');
+  if(uid&&!(hydrated&&(!layout2||daysHydrated))&&performance.now()<8000){if(b)b.style.display='none';return 0;}
+  const n=overdueItems().length;renderOverdue();
   if(b){b.textContent=n>99?'99+':n;b.style.display=n?'':'none';}
   return n;
 }
@@ -3384,6 +3497,7 @@ function bkStatus(){
   if(ls('tm_sheet_open')==='1')e.textContent+=' · WARNING: your Sheet script has no access key, anyone with its link can read it. Set ACCESS_KEY in the script.';
   const c=document.getElementById('bk-auto');if(c)c.checked=ls('tm_bk_auto')!=='off';
   if(typeof wkStatus==='function')wkStatus();
+  if(typeof calStatus==='function')calStatus();
 }
 // Only well-formed slots survive an import: keys like 11:00-11:30, plain objects, text fields as text.
 function cleanSlots(raw){
@@ -3582,7 +3696,7 @@ function feedSig(str){let h=5381;for(let i=0;i<str.length;i++)h=((h<<5)+h+str.ch
 function buildFeedRows(){
   const dks=[];{const t=new Date();for(let i=34;i>=0;i--){const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()-i);dks.push(ymd(d));}}
   const out=[],H=(sec,hdr)=>out.push([sec,'','',JSON.stringify(hdr)]);
-  H('summary',DAY_HDR);H('review',REVIEW_HDR);H('habits',HABIT_HDR);H('slots',SLOT_HDR);H('goals',GOAL_HDR);
+  H('summary',DAY_HDR);H('review',[...REVIEW_HDR,'Top 3']);H('habits',HABIT_HDR);H('slots',SLOT_HDR);H('goals',GOAL_HDR);
   let days=0;
   dks.forEach(dk=>{
     const d=dayDataFor(dk);if(!d)return;
@@ -3590,7 +3704,7 @@ function buildFeedRows(){
     if(!hasSlots&&!hasInt&&!dayHasMeta(d))return;
     days++;
     out.push(['summary',dk,dk,JSON.stringify(buildDaySummaryRow(dk,d))]);
-    buildReviewRows(dk,d).forEach(r=>out.push(['review',dk,dk,JSON.stringify(r)]));
+    buildReviewRows(dk,d,true).forEach(r=>out.push(['review',dk,dk,JSON.stringify(r)]));
     if(hasSlots)buildDayRows(dk,d).filter(r=>r[3]||r[4]).forEach(r=>out.push(['slots',dk,dk,JSON.stringify(r)]));
   });
   buildHabitRows(dks).forEach(x=>out.push(['habits',x.dk,x.dk,JSON.stringify(x.row)]));
@@ -3638,6 +3752,9 @@ function autoFeed(){
   pushFeed(false).catch(()=>{});
 }
 setInterval(autoFeed,30000);
+setTimeout(()=>calLoad(dateKey()),2500);
+setInterval(()=>{if(!document.hidden)calLoad(dateKey());},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)calLoad(dateKey());});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&Date.now()-feedTry>20000){feedTry=Date.now();if(!feedBusy&&ls('tm_feed_auto')!=='off'&&sheetUrlOk(bkUrl()))pushFeed(false).catch(()=>{});}});
 function wkStatus(){
   const e=document.getElementById('wk-status');if(!e)return;
@@ -3848,11 +3965,18 @@ setInterval(lockTick,60000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lockTick();});
 // ── Week / Month / Year intentions: each is written on its own full page ──
 // Intention list used on the Day page and on Week / Month / Year: names outside, an icon opens the full page, new ones are typed in the box at the bottom
-// Display order: open intentions first, ticked (done) ones sink to the bottom; each group keeps the order you gave it
-function glOrder(g){const v=g.map((p,i)=>i).filter(i=>g[i].t.trim());return[...v.filter(i=>g[i].s!=='done'),...v.filter(i=>g[i].s==='done')];}
+// Display order: starred (top 3) first, then the other open intentions, ticked (done) ones last; each group keeps the order you gave it
+function ptGrp(p){return p.s==='done'?2:(p.st?0:1);}
+function glOrder(g){const v=g.map((p,i)=>i).filter(i=>g[i].t.trim());return[0,1,2].flatMap(k=>v.filter(i=>ptGrp(g[i])===k));}
+function starPt(key,i){
+  const g=pts(key),p=g[i];if(!p)return;
+  if(!p.st){if(g.filter(x=>x.st&&x.t.trim()).length>=3){toast('Top 3 is full. Un-star one first.');return;}p.st=1;}
+  else delete p.st;
+  touchList(key);rerenderFor(key);
+}
 function glList(kind,day,empty){
   const key=gKey(kind,day),g=pts(key),vis=glOrder(g),d=day?1:0;
-  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}</button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||(g[vis[n-1]].s==='done')!==(g[i].s==='done'))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||(g[vis[n+1]].s==='done')!==(g[i].s==='done'))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
+  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}${g[i].st&&g[i].s!=='done'?' is-top':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}</button><button class="gl-star${g[i].st?' on':''}" onclick="starPt('${key}',${i})" aria-label="${g[i].st?'Remove from top 3':'Add to top 3'}" aria-pressed="${g[i].st?'true':'false'}" title="${g[i].st?'Top 3 — tap to remove':'Mark as one of today\u2019s top 3'}"><i class="ti ti-star${g[i].st?'-filled':''}"></i></button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||ptGrp(g[vis[n-1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||ptGrp(g[vis[n+1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
   const full=vis.length>=MAXPTS;
   return (rows||`<div class="rv-text empty" style="padding:10px 12px">${esc(empty)}</div>`)+(full?'':`<div class="gl-add"><input class="gl-in" id="gla-${key}" maxlength="200" enterkeyhint="done" placeholder="Add intention…" onkeydown="if(event.key==='Enter'){event.preventDefault();glAdd('${kind}',${d},this)}" onblur="glAdd('${kind}',${d},this,1)"><button class="gl-plus" onmousedown="event.preventDefault()" onclick="glAdd('${kind}',${d},this.previousElementSibling)" aria-label="Add"><i class="ti ti-plus"></i></button></div>`);
 }
@@ -3902,7 +4026,7 @@ function gedDelete(){
 }
 function gMove(kind,i,d,day){
   const key=gKey(kind,day),g=pts(key),vis=glOrder(g),pos=vis.indexOf(i),j=vis[pos+d];
-  if(pos<0||j===undefined||(g[j].s==='done')!==(g[i].s==='done'))return;
+  if(pos<0||j===undefined||ptGrp(g[j])!==ptGrp(g[i]))return;
   [g[i],g[j]]=[g[j],g[i]];touchList(key);rerenderFor(key);
 }
 </script>
