@@ -378,6 +378,41 @@ body.desk #ideal-container{display:block}
 .gl-tick+.gl-txt{padding-left:8px}
 .gl-star{border:none;background:transparent;padding:8px 4px;cursor:pointer;display:flex;flex-shrink:0;color:var(--text3);font-size:18px}
 .gl-star.on{color:#F5A623}
+.star-g{font-size:18px;line-height:1}
+.sheet.wb-sheet{max-width:1000px;width:100%}
+body.desk .sheet.wb-sheet{max-width:1180px}
+.wb-nav{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.wb-nav b{flex:1;text-align:center;font-size:14px}
+.wb-pool{border:1px dashed var(--border2);border-radius:var(--r);padding:8px;margin:0 0 10px}
+.wb-pool.over,.wb-col.over{border-color:var(--accent);background:var(--accent-bg)}
+.wb-pl{font-size:12px;color:var(--text2);margin:0 0 6px}
+.wb-pc{display:flex;flex-wrap:wrap;gap:6px}
+.wb-pc .wb-cd{max-width:240px}
+.wb-scroll{overflow-x:auto;padding-bottom:4px}
+.wb-grid{display:grid;grid-template-columns:repeat(6,minmax(158px,1fr));gap:8px}
+.wb-col{background:var(--bg2);border:0.5px solid var(--border2);border-radius:var(--r);min-height:230px;display:flex;flex-direction:column}
+.wb-col.locked{opacity:.65}
+.wb-hd{padding:8px 9px 6px;border-bottom:0.5px solid var(--border);cursor:pointer}
+.wb-hd b{display:block;font-size:13px}
+.wb-hd span{display:block;font-size:11px;color:var(--text2);margin-top:1px}
+.wb-bar{height:4px;border-radius:2px;background:var(--border);margin-top:5px;overflow:hidden}
+.wb-bar i{display:block;height:100%;background:var(--accent)}
+.wb-bar i.hi{background:var(--red)}
+.wb-cards{padding:6px;display:flex;flex-direction:column;gap:5px;flex:1}
+.wb-cd{display:flex;gap:6px;align-items:flex-start;background:var(--bg);border:0.5px solid var(--border2);border-radius:9px;padding:7px 8px;font-size:13px;line-height:1.3;cursor:grab}
+.wb-cd.top{background:var(--plan-bg);border-color:var(--plan-border)}
+.wb-cd.done{opacity:.55;cursor:default}
+.wb-cd.done .wb-tx{text-decoration:line-through}
+.wb-col.locked .wb-cd{cursor:default}
+.wb-cd.sel{outline:2px solid var(--accent)}
+.wb-dot{flex:0 0 8px;height:8px;border-radius:50%;margin-top:5px}
+.wb-dot.work{background:var(--accent)}.wb-dot.life{background:var(--green)}
+.wb-tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.wb-tx small{display:block;font-size:11px;color:var(--amber)}
+.wb-star{border:none;background:transparent;padding:0 2px;cursor:pointer;color:var(--text3);font-size:16px;line-height:1}
+.wb-cd.top .wb-star{color:#F5A623}
+.wb-msg{font-size:12px;color:var(--text2);margin:10px 0 0;min-height:18px}
+.wb-note{font-size:12px;color:var(--text3);margin:8px 0 0}
 .gl-row.is-top{background:rgba(245,166,35,.09)}
 .gl-row.is-done .gl-star{opacity:.45}
 .cal-card{margin:0 0 10px;padding:10px 12px;border-radius:14px;background:rgba(66,133,244,.09);border:1px solid rgba(66,133,244,.22)}
@@ -879,6 +914,7 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
       </div>
       <div class="hdr-right">
         <button class="today-btn" id="today-btn" onclick="goToday()" style="display:none">Today</button>
+        <button class="icon-btn" onclick="openWeekBoard()" aria-label="Week board" title="Week board"><i class="ti ti-layout-kanban"></i></button>
         <button class="icon-btn" id="view-hdr" onclick="toggleView()" aria-label="Toggle desktop view"><i class="ti ti-device-desktop"></i></button>
         <button class="icon-btn" onclick="openSettings()" aria-label="Settings"><i class="ti ti-settings"></i></button>
       </div>
@@ -991,6 +1027,14 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
         <div class="info-bar"><i class="ti ti-info-circle"></i> Set your perfect day template once — reused as a guide every day.</div>
         <div id="ideal-container"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- WEEK BOARD -->
+  <div class="sheet-wrap" id="wk-board" onclick="if(event.target===this)closeWeekBoard()">
+    <div class="sheet sheet-lg wb-sheet">
+      <div class="sheet-hdr"><span>Week board</span><button class="icon-btn" onclick="closeWeekBoard()" aria-label="Close"><i class="ti ti-x"></i></button></div>
+      <div id="wb-container"></div>
     </div>
   </div>
 
@@ -3410,7 +3454,7 @@ function overdueItems(){
 function updateOverdueBadge(){
   // Until the cloud days have arrived, every day looks unreviewed and the count jumps (the red "73" flash after a reload). Wait for them (or 8 s, e.g. offline).
   const b=document.getElementById('od-badge');
-  if(uid&&!(hydrated&&(!layout2||daysHydrated))&&performance.now()<8000){if(b)b.style.display='none';return 0;}
+  if(!(hydrated&&(!layout2||daysHydrated))&&performance.now()<8000){if(b)b.style.display='none';return 0;}   // also before sign-in finishes (uid is still empty then)
   const n=overdueItems().length;renderOverdue();
   if(b){b.textContent=n>99?'99+':n;b.style.display=n?'':'none';}
   return n;
@@ -3752,7 +3796,179 @@ function autoFeed(){
   pushFeed(false).catch(()=>{});
 }
 setInterval(autoFeed,30000);
+// ── Week board: plan Monday–Saturday in one view; drag intentions between days ──
+let wbStart=null,wbSel=null,wbBusy=false,wbPoolList=[],wbMsg='';
+function wbDefaultStart(){const t=new Date(),dow=(t.getDay()+6)%7;return ymd(new Date(t.getFullYear(),t.getMonth(),t.getDate()-dow+(dow===6?7:0)));}   // on a Sunday: next week
+function wbShift(dk,n){const [y,m,d]=dk.split('-').map(Number);return ymd(new Date(y,m-1,d+n));}
+function wbDays(){return[0,1,2,3,4,5].map(i=>wbShift(wbStart,i));}
+function wbLabel(dk){const [y,m,d]=dk.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});}
+function openWeekBoard(){closeSettings();if(!wbStart)wbStart=wbDefaultStart();wbSel=null;wbMsg='';document.getElementById('wk-board').classList.add('open');wbRender();wbLoadCal();}
+function closeWeekBoard(){document.getElementById('wk-board').classList.remove('open');}
+function wbWeek(n){wbStart=wbShift(wbStart,n*7);wbSel=null;wbMsg='';wbRender();wbLoadCal();}
+function wbSay(m){wbMsg=m;const e=document.getElementById('wb-msg');if(e)e.textContent=m;}
+function wbIntent(dk){const d=dayDataFor(dk);return normIntent(d&&d.intent);}
+function wbTimes(dk){
+  const d=dayDataFor(dk),t={...DEF};let g={};try{g=(JSON.parse(ls('tm_times')||'{}').dayTimes)||{};}catch(e){}
+  ['wake','workReach','workLeave','sleep'].forEach(k=>{const v=(d&&d.dayTimes&&d.dayTimes[k])||g[k];if(validTime(v))t[k]=v;});
+  return t;
+}
+// Meetings inside the work window: merged so overlapping meetings are not counted twice
+function wbLoad(dk){
+  const t=wbTimes(dk),a=calMin(t.workReach),b=calMin(t.workLeave),win=Math.max(0,b-a);
+  const ev=calFor(dk).filter(e=>!e.ad).map(e=>[Math.max(a,calMin(e.s)),Math.min(b,calMin(e.e))]).filter(x=>x[1]>x[0]).sort((x,y)=>x[0]-y[0]);
+  let busy=0,end=-1;ev.forEach(x=>{const s0=Math.max(x[0],end);if(x[1]>s0){busy+=x[1]-s0;end=x[1];}});
+  return{n:calFor(dk).length,busy,win};
+}
+// Unfinished intentions of the last 14 days that are not planned again yet
+function wbBuildPool(){
+  const today=ymd(new Date()),from=ymd(new Date(Date.now()-14*86400000));
+  const all=[...new Set([...Object.keys(remoteDays||{}),loadedDk])].filter(dk=>/^\d{4}-\d{2}-\d{2}$/.test(dk)).sort().reverse();
+  const planned=new Set(),doneK=new Set();
+  all.forEach(dk=>{const it=wbIntent(dk);['work','life'].forEach(k=>it[k].forEach(p=>{
+    if(!p.t.trim())return;
+    if(p.s==='done')doneK.add(k+'|'+p.t.trim()+'|'+(p.o||dk));
+    else if(dk>=today)planned.add(k+'|'+p.t.trim());
+  }));});
+  const out=[],seen=new Set();
+  all.filter(dk=>dk<today&&dk>=from).forEach(dk=>{const it=wbIntent(dk);['work','life'].forEach(k=>it[k].forEach(p=>{
+    const t=p.t.trim();if(!t||p.s==='done')return;
+    const o=p.o||dk,key=k+'|'+t+'|'+o;
+    if(seen.has(key)||doneK.has(key)||planned.has(k+'|'+t))return;
+    seen.add(key);out.push({t,k,o,d:(p.d||'').trim()?p.d:''});
+  }));});
+  return out.slice(0,40);
+}
+function wbCard(dk,k,i,p,locked){
+  const done=p.s==='done',drag=!locked&&!done,sel=wbSel&&wbSel.dk===dk&&wbSel.k===k&&wbSel.i===i;
+  return`<div class="wb-cd${p.st&&!done?' top':''}${done?' done':''}${sel?' sel':''}"${drag?' draggable="true"':''} data-dk="${dk}" data-k="${k}" data-i="${i}"><span class="wb-dot ${k}"></span><span class="wb-tx">${esc(p.t)}${p.o&&!done?`<small>since ${esc(sinceTxt(p.o))}</small>`:''}</span>${locked||done?'':`<button class="wb-star" data-star="1" aria-label="${p.st?'Remove from top 3':'Add to top 3'}"><span class="star-g">${p.st?'\u2605':'\u2606'}</span></button>`}</div>`;
+}
+function wbRender(){
+  const el=document.getElementById('wb-container');if(!el)return;
+  const today=ymd(new Date()),days=wbDays(),calIs=calOn();
+  wbPoolList=wbBuildPool();
+  const pool=wbPoolList.map((p,n)=>`<div class="wb-cd" draggable="true" data-pool="${n}"><span class="wb-dot ${p.k}"></span><span class="wb-tx">${esc(p.t)}<small>since ${esc(sinceTxt(p.o))}</small></span></div>`).join('')||'<span class="wb-pl">Nothing unfinished is waiting.</span>';
+  const cols=days.map(dk=>{
+    const it=wbIntent(dk),locked=dk<today,L=wbLoad(dk),n=['work','life'].reduce((a,k)=>a+it[k].filter(p=>p.t.trim()).length,0);
+    const cards=['work','life'].map(k=>it[k].map((p,i)=>({p,i,k})).filter(x=>x.p.t.trim()).sort((a,b)=>ptGrp(a.p)-ptGrp(b.p)).map(x=>wbCard(dk,k,x.i,x.p,locked)).join('')).join('');
+    const free=Math.max(0,L.win-L.busy),pct=L.win?Math.min(100,Math.round(L.busy/L.win*100)):0;
+    const meet=calIs?`<span>${L.n} meeting${L.n===1?'':'s'} · ${Math.round(L.busy/6)/10}h</span><span>${Math.round(free/6)/10}h free of ${Math.round(L.win/6)/10}h work time</span><div class="wb-bar"><i class="${pct>50?'hi':''}" style="width:${pct}%"></i></div>`:`<span>${n} intention${n===1?'':'s'}</span>`;
+    return`<div class="wb-col${locked?' locked':''}" data-day="${dk}"><div class="wb-hd" data-hd="${dk}"><b>${esc(wbLabel(dk))}${dk===today?' · today':''}</b>${meet}</div><div class="wb-cards">${cards}</div></div>`;
+  }).join('');
+  const a=wbLabel(days[0]),b=wbLabel(days[5]);
+  el.innerHTML=`<div class="wb-nav"><button class="icon-btn" onclick="wbWeek(-1)" aria-label="Previous week"><i class="ti ti-chevron-left"></i></button><b>${esc(a)} to ${esc(b)}</b><button class="icon-btn" onclick="wbWeek(1)" aria-label="Next week"><i class="ti ti-chevron-right"></i></button></div>
+  <div class="wb-pool" data-day="pool"><p class="wb-pl">Waiting to be placed (unfinished from the last 14 days)</p><div class="wb-pc">${pool}</div></div>
+  <div class="wb-scroll"><div class="wb-grid">${cols}</div></div>
+  <p class="wb-msg" id="wb-msg" aria-live="polite">${esc(wbMsg||'Drag a card to another day, or tap a card and then a day header. Tap the star to mark a top 3.')}</p>
+  <p class="wb-note">${calIs?'':'Turn on Google Calendar in Settings to see each day\u2019s meeting load. '}Days before today are locked. Done items stay where they are.</p>`;
+  wbBind(el);
+}
+function wbBind(el){
+  el.querySelectorAll('.wb-cd').forEach(c=>{
+    c.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',c.dataset.pool!==undefined?'p:'+c.dataset.pool:'d:'+c.dataset.dk+':'+c.dataset.k+':'+c.dataset.i);e.dataTransfer.effectAllowed='move';});
+    c.addEventListener('click',e=>{
+      if(e.target.closest('[data-star]')){wbStar(c.dataset.dk,c.dataset.k,+c.dataset.i);return;}
+      if(!c.hasAttribute('draggable'))return;
+      const key=c.dataset.pool!==undefined?{pool:+c.dataset.pool}:{dk:c.dataset.dk,k:c.dataset.k,i:+c.dataset.i};
+      const same=wbSel&&(key.pool!==undefined?wbSel.pool===key.pool:(wbSel.dk===key.dk&&wbSel.k===key.k&&wbSel.i===key.i));
+      wbSel=same?null:key;wbRender();if(wbSel)wbSay('Selected. Tap a day header to move it.');
+    });
+  });
+  el.querySelectorAll('[data-day]').forEach(z=>{
+    z.addEventListener('dragover',e=>{if(z.classList.contains('locked'))return;e.preventDefault();z.classList.add('over');});
+    z.addEventListener('dragleave',()=>z.classList.remove('over'));
+    z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');wbDrop(e.dataTransfer.getData('text/plain'),z.dataset.day);});
+  });
+  el.querySelectorAll('[data-hd]').forEach(h=>h.addEventListener('click',()=>{if(wbSel){const s=wbSel;wbSel=null;wbMove(s,h.dataset.hd);}}));
+  const pl=el.querySelector('.wb-pool');if(pl)pl.addEventListener('click',e=>{if(wbSel&&!e.target.closest('.wb-cd')){const s=wbSel;wbSel=null;wbMove(s,'pool');}});
+}
+function wbDrop(txt,to){
+  const m=String(txt||'').split(':');
+  if(m[0]==='p')wbMove({pool:+m[1]},to);else if(m[0]==='d')wbMove({dk:m[1],k:m[2],i:+m[3]},to);
+}
+// Writes the given days (map dk → intention object). Days other than the open one go to the cloud in ONE batch: all of them are saved or none.
+async function wbCommit(map){
+  if(!uid||!hydrated||(layout2&&!daysHydrated)){wbSay('Still loading from the cloud. Try again in a moment.');return false;}
+  const dks=Object.keys(map),others=dks.filter(dk=>dk!==loadedDk),objs={},had={};
+  others.forEach(dk=>{
+    const ex=dayDataFor(dk);had[dk]=!!ex;
+    objs[dk]=normDayObj(dk,{slots:(ex&&ex.slots)||{},dayTimes:(ex&&ex.dayTimes)||wbTimes(dk),isHoliday:!!(ex&&ex.isHoliday),intent:map[dk]});
+  });
+  if(others.length){
+    try{
+      const ts=firebase.firestore.FieldValue.serverTimestamp();
+      if(layout2){const b=db.batch();others.forEach(dk=>b.set(daysCol().doc(dk),{...objs[dk],updatedAt:ts}));await b.commit();}
+      else{const FP=firebase.firestore.FieldPath,days={};others.forEach(dk=>days[dk]=objs[dk]);await db.collection('time-mgmt').doc(uid).set({days,updatedAt:ts},{mergeFields:[...others.map(dk=>new FP('days',dk)),'updatedAt']});}
+    }catch(e){wbSay('Could not save to the cloud. Nothing was changed. Check your connection and try again.');return false;}
+    others.forEach(dk=>{remoteDays[dk]=objs[dk];ls('tm_int_'+dk,JSON.stringify(normIntent(objs[dk].intent)));if(!had[dk])ls('tm_'+dk,'{}');});
+  }
+  if(map[loadedDk]){intent.work=map[loadedDk].work;intent.life=map[loadedDk].life;dirty=true;intentTouched=loadedDk;save();renderDayTop();}
+  updateOverdueBadge();
+  return true;
+}
+const wbCount=(it,k)=>it[k].filter(p=>p.t.trim()).length;
+async function wbMove(src,to){
+  if(wbBusy)return;wbBusy=true;
+  try{
+    const today=ymd(new Date());
+    if(to!=='pool'&&to<today){wbSay('That day has passed. Pick today or a later day.');return;}
+    if(src.pool!==undefined){                                  // carry an unfinished item onto a day
+      const p=wbPoolList[src.pool];if(!p)return;
+      if(to==='pool')return;
+      const it=wbIntent(to);
+      if(it[p.k].some(x=>x.t.trim()===p.t&&(x.o||'')===p.o)){wbSay('Already on '+wbLabel(to)+'.');return;}
+      if(wbCount(it,p.k)>=MAXPTS){wbSay(wbLabel(to)+' already has '+MAXPTS+' '+p.k+' intentions.');return;}
+      const item={t:p.t,s:'',c:'',o:p.o};if(p.d)item.d=p.d;it[p.k].push(item);
+      if(await wbCommit({[to]:it})){wbSay('Carried "'+p.t+'" to '+wbLabel(to)+'. Saved: '+wbLabel(to)+' only.');wbRender();}
+      return;
+    }
+    const srcIt=wbIntent(src.dk),item=srcIt[src.k][src.i];
+    if(!item||!item.t.trim())return;
+    if(src.dk<today){wbSay('Days before today are locked.');return;}
+    if(item.s==='done'){wbSay('A done item stays where it is.');return;}
+    if(to===src.dk)return;
+    if(to==='pool'){                                           // send a carried item back to the waiting list
+      if(!item.o){wbSay('Only carried items can go back to the waiting list. Drop it on another day.');return;}
+      srcIt[src.k].splice(src.i,1);
+      if(await wbCommit({[src.dk]:srcIt})){wbSay('"'+item.t+'" is back in the waiting list. Saved: '+wbLabel(src.dk)+' only.');wbRender();}
+      return;
+    }
+    const tgtIt=wbIntent(to);
+    if(wbCount(tgtIt,src.k)>=MAXPTS){wbSay(wbLabel(to)+' already has '+MAXPTS+' '+src.k+' intentions.');return;}
+    srcIt[src.k].splice(src.i,1);
+    const moved={t:item.t,s:'',c:item.c||'',st:item.st};if(item.o)moved.o=item.o;if((item.d||'').trim())moved.d=item.d;
+    let note='';
+    if(moved.st&&tgtIt[src.k].filter(x=>x.st&&x.t.trim()).length>=3){delete moved.st;note=' Its star was removed because '+wbLabel(to)+' already has 3 top '+src.k+' intentions.';}
+    if(!moved.st)delete moved.st;
+    tgtIt[src.k].push(moved);
+    if(await wbCommit({[src.dk]:srcIt,[to]:tgtIt}))wbSay('Moved "'+item.t+'" from '+wbLabel(src.dk)+' to '+wbLabel(to)+'. Saved: both days together.'+note),wbRender();
+  }finally{wbBusy=false;}
+}
+async function wbStar(dk,k,i){
+  if(wbBusy)return;wbBusy=true;
+  try{
+    const it=wbIntent(dk),p=it[k][i];if(!p||dk<ymd(new Date())||p.s==='done')return;
+    if(!p.st){if(it[k].filter(x=>x.st&&x.t.trim()).length>=3){wbSay(wbLabel(dk)+' already has 3 top '+k+' intentions. Un-star one first.');return;}p.st=1;}else delete p.st;
+    if(await wbCommit({[dk]:it}))wbRender();
+  }finally{wbBusy=false;}
+}
+// One request for the whole week's meetings
+async function wbLoadCal(){
+  if(!calOn()||calBusy)return;
+  const days=wbDays();if(days.every(dk=>calMem[dk]&&Date.now()-calMem[dk].at<600000))return;
+  calBusy=true;
+  try{
+    if(!(await calScriptOk(false)))throw new Error('old script');
+    const r=await fetch(bkUrl(),{method:'POST',body:JSON.stringify({action:'calendar',from:days[0],to:days[5],key:sheetKey()}),headers:{'Content-Type':'text/plain;charset=utf-8'}});
+    const t=(await r.text()).trim();if(!t.startsWith('{'))throw new Error(t);
+    const j=JSON.parse(t);
+    days.forEach(dk=>{const ev=[];(j.events||[]).forEach(e=>{if(!(e.d<=dk&&dk<=e.ed))return;if(e.ad)ev.push({t:String(e.t||'(no title)'),ad:true});else ev.push({t:String(e.t||'(no title)'),s:e.d===dk?e.s:'00:00',e:e.ed===dk?e.e:'24:00'});});calMem[dk]={at:Date.now(),ev};});
+    calSaveMem();calInfo={at:Date.now(),err:''};
+    if(document.getElementById('wk-board').classList.contains('open'))wbRender();
+  }catch(e){calInfo.err=e.message||'Could not load the calendar.';}
+  finally{calBusy=false;calStatus();}
+}
 setTimeout(()=>calLoad(dateKey()),2500);
+setTimeout(updateOverdueBadge,8300);   // show the badge after the wait above even if the cloud never answered (offline)
 setInterval(()=>{if(!document.hidden)calLoad(dateKey());},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)calLoad(dateKey());});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&Date.now()-feedTry>20000){feedTry=Date.now();if(!feedBusy&&ls('tm_feed_auto')!=='off'&&sheetUrlOk(bkUrl()))pushFeed(false).catch(()=>{});}});
@@ -3976,7 +4192,7 @@ function starPt(key,i){
 }
 function glList(kind,day,empty){
   const key=gKey(kind,day),g=pts(key),vis=glOrder(g),d=day?1:0;
-  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}${g[i].st&&g[i].s!=='done'?' is-top':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}</button><button class="gl-star${g[i].st?' on':''}" onclick="starPt('${key}',${i})" aria-label="${g[i].st?'Remove from top 3':'Add to top 3'}" aria-pressed="${g[i].st?'true':'false'}" title="${g[i].st?'Top 3 — tap to remove':'Mark as one of today\u2019s top 3'}"><i class="ti ti-star${g[i].st?'-filled':''}"></i></button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||ptGrp(g[vis[n-1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||ptGrp(g[vis[n+1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
+  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}${g[i].st&&g[i].s!=='done'?' is-top':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}</button><button class="gl-star${g[i].st?' on':''}" onclick="starPt('${key}',${i})" aria-label="${g[i].st?'Remove from top 3':'Add to top 3'}" aria-pressed="${g[i].st?'true':'false'}" title="${g[i].st?'Top 3 — tap to remove':'Mark as one of today\u2019s top 3'}"><span class="star-g">${g[i].st?'\u2605':'\u2606'}</span></button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||ptGrp(g[vis[n-1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||ptGrp(g[vis[n+1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
   const full=vis.length>=MAXPTS;
   return (rows||`<div class="rv-text empty" style="padding:10px 12px">${esc(empty)}</div>`)+(full?'':`<div class="gl-add"><input class="gl-in" id="gla-${key}" maxlength="200" enterkeyhint="done" placeholder="Add intention…" onkeydown="if(event.key==='Enter'){event.preventDefault();glAdd('${kind}',${d},this)}" onblur="glAdd('${kind}',${d},this,1)"><button class="gl-plus" onmousedown="event.preventDefault()" onclick="glAdd('${kind}',${d},this.previousElementSibling)" aria-label="Add"><i class="ti ti-plus"></i></button></div>`);
 }
