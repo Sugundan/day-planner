@@ -379,6 +379,29 @@ body.desk #ideal-container{display:block}
 .gl-star{border:none;background:transparent;padding:8px 4px;cursor:pointer;display:flex;flex-shrink:0;color:var(--text3);font-size:18px}
 .gl-star.on{color:#F5A623}
 .star-g{font-size:18px;line-height:1}
+.par,.kidp{display:inline-block;font-size:11px;font-weight:600;border-radius:8px;padding:1px 7px;margin:3px 5px 0 0;background:rgba(66,133,244,.12);color:#2a63c9}
+.kidp{background:rgba(245,166,35,.16);color:#a56a00}.kidp.all{background:rgba(52,168,83,.16);color:#1e7a3a}
+.gl-closed{margin:6px 0 0;border-top:0.5px solid var(--border);padding-top:4px}
+.gl-closed summary{font-size:12px;color:var(--text2);cursor:pointer;padding:6px 12px}
+.gl-row.is-closed .gl-txt{color:var(--text3);font-weight:400;text-decoration:line-through}
+.cl-meta{display:block;font-size:11px;text-decoration:none;color:var(--text3)}
+.ged-life{margin-top:14px;border-top:0.5px solid var(--border);padding-top:10px}
+.ged-row{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:13px;flex-wrap:wrap}
+.ged-row>span{color:var(--text2);min-width:74px}.ged-row>b{flex:1;min-width:120px;font-weight:600}
+.ged-hint{font-size:12px;color:var(--text2);margin:6px 0}
+.ged-kids{margin:4px 0 6px;border:0.5px solid var(--border);border-radius:10px;overflow:hidden}
+.ged-kid{display:flex;gap:8px;align-items:baseline;padding:6px 9px;font-size:13px;border-bottom:0.5px solid var(--border)}
+.ged-kid:last-child{border-bottom:none}.ged-kid.cl .kt{text-decoration:line-through;color:var(--text3)}
+.ged-kid .kg{width:14px;color:var(--green)}.ged-kid .kt{flex:1}.ged-kid .kl{font-size:11px;color:var(--text3)}
+.ged-pick{margin:10px 0;padding:10px;border:0.5px solid var(--border2);border-radius:12px;background:var(--bg2)}
+.ged-pk-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.ged-pk-lv{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.ged-lvb{border:0.5px solid var(--border2);background:var(--bg);border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer;color:var(--text)}
+.ged-lvb.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.ged-pk-nav{display:flex;align-items:center;gap:8px;margin-bottom:8px}.ged-pk-nav b{flex:1;text-align:center;font-size:13px}
+.ged-pk-list{display:flex;flex-direction:column;gap:5px}
+.ged-pk-it{display:flex;align-items:center;gap:8px;text-align:left;border:0.5px solid var(--border2);background:var(--bg);border-radius:9px;padding:8px 10px;font-size:13px;cursor:pointer;color:var(--text)}
+.ged-pk-it.on{border-color:var(--accent);background:var(--accent-bg)}
 .sheet.wb-sheet{max-width:1000px;width:100%}
 body.desk .sheet.wb-sheet{max-width:1180px}
 .wb-nav{display:flex;align-items:center;gap:8px;margin:0 0 10px}
@@ -1002,6 +1025,7 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
         <textarea class="field-input ged-name" id="ged-text" rows="2" maxlength="200"></textarea>
         <div class="field-label" style="margin-top:14px">Details</div>
         <textarea class="rvp-write" id="ged-detail" maxlength="4000" style="margin-top:0" placeholder="Describe this intention: why it matters, the steps, how you will know it is done…"></textarea>
+        <div id="ged-life"></div>
         <div class="rvp-nav" id="ged-nav"></div>
       </div>
     </div>
@@ -1202,9 +1226,43 @@ const WKCATS=[['mgr','Manager task'],['ic','IC task'],['adm','Admin task'],['del
 const MAXPTS=25;
 const KMETA={work:{lbl:'Work',ic:'ti-briefcase',ph:'What must move forward at work today…'},life:{lbl:'Life',ic:'ti-home',ph:'What matters most outside work today…'}};
 let lastAutoToday=null; // the "today" we auto-set in the date picker
-const PT_ST=['done','partial','missed'];
+const PT_ST=['done','partial','missed','closed'];
+// ── Item life cycle (created / resolved / closed) and parent links ──
+let linkC=null,linkAt=0;
+function todayYmd(){return ymd(new Date());}
+function newId(){return Math.random().toString(36).slice(2,10);}
+function stampNew(p){p.id=p.id||newId();p.cr=p.cr||todayYmd();return p;}
+function lifeStamp(p){
+  if(p.s==='done'){p.rs=p.rs||todayYmd();delete p.cl;delete p.why;}
+  else if(p.s==='closed'){p.cl=p.cl||todayYmd();delete p.rs;}
+  else{delete p.rs;delete p.cl;delete p.why;}
+}
+function actCnt(g){return g.filter(p=>p.t.trim()&&p.s!=='closed').length;}
+function linkLvl(sc,key){return sc==='d'?'Day':({w:'Week',m:'Month',y:'Year'})[key[0]];}
+function linkBump(){linkAt=0;}
+// Every item of every loaded period and day, keyed by id, plus the children of each parent
+function linkIdx(){
+  if(linkC&&Date.now()-linkAt<800)return linkC;
+  const byId={},kids={};
+  const add=(sc,key,k,g)=>g.forEach((p,i)=>{if(!p.t.trim())return;const e={p,sc,key,k,i,lvl:linkLvl(sc,key)};if(p.id)byId[p.id]=e;if(p.pa)(kids[p.pa]=kids[p.pa]||[]).push(e);});
+  Object.keys(periods||{}).forEach(key=>{const P=periods[key];if(P)['work','life'].forEach(k=>add('p',key,k,P[k].g));});
+  [...new Set([...Object.keys(remoteDays||{}),loadedDk])].forEach(dk=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(dk))return;const d=dayDataFor(dk);if(!d)return;const it=normIntent(d.intent);['work','life'].forEach(k=>add('d',dk,k,it[k]));});
+  linkC={byId,kids};linkAt=Date.now();return linkC;
+}
+function linkTags(p){
+  const L=linkIdx();let h='';
+  const par=p.pa&&L.byId[p.pa];
+  if(par)h+=`<span class="par">\u2191 ${esc(par.p.t)} \u00b7 ${esc(par.lvl)}</span>`;
+  const ks=p.id&&L.kids[p.id];
+  if(ks&&ks.length){const act=ks.filter(x=>x.p.s!=='closed'),dn=act.filter(x=>x.p.s==='done').length;h+=`<span class="kidp${act.length&&dn===act.length?' all':''}">${dn}/${act.length} subtasks</span>`;}
+  return h;
+}
 function normPts(a,oldTxt,oldSt){
-  if(Array.isArray(a))return a.map(x=>{const o={t:String((x&&x.t)||''),s:PT_ST.includes(x&&x.s)?x.s:'',c:String((x&&x.c)||'')};if(x&&x.d)o.d=String(x.d);if(x&&/^\d{4}-\d{2}-\d{2}$/.test(x.o||''))o.o=x.o;if(x&&x.st)o.st=1;return o;});
+  if(Array.isArray(a))return a.map(x=>{const o={t:String((x&&x.t)||''),s:PT_ST.includes(x&&x.s)?x.s:'',c:String((x&&x.c)||'')};if(x&&x.d)o.d=String(x.d);if(x&&/^\d{4}-\d{2}-\d{2}$/.test(x.o||''))o.o=x.o;if(x&&x.st)o.st=1;
+    const D=/^\d{4}-\d{2}-\d{2}$/,I=/^[a-z0-9]{4,12}$/;
+    if(x&&I.test(x.id||''))o.id=x.id;if(x&&D.test(x.cr||''))o.cr=x.cr;if(x&&D.test(x.rs||''))o.rs=x.rs;if(x&&D.test(x.cl||''))o.cl=x.cl;
+    if(x&&x.why)o.why=String(x.why).slice(0,120);if(x&&I.test(x.pa||''))o.pa=x.pa;
+    return o;});
   if(typeof oldTxt==='string'&&oldTxt.trim())return[{t:oldTxt,s:PT_ST.includes(oldSt)?oldSt:'',c:''}];
   return[];
 }
@@ -2627,20 +2685,20 @@ function buildIdealRows(){
   return out;
 }
 
-const STLBL={done:'Achieved',partial:'Partly',missed:'Missed'};
+const STLBL={done:'Achieved',partial:'Partly',missed:'Missed',closed:'Closed'};
 const HABIT_HDR=['Date','Weekday','Category','Habit','Type','Target','Status','Amount','Streak'];
 const REVIEW_HDR=['Date','Category','Type','Item','Status','Comment'];
 const GOAL_HDR=['Period type','Period','Dates','Category','Type','Item','Status','Comment'];
 function buildReviewRows(dk,d,withTop){
-  const it=normIntent(d.intent),date=fmtDate(dk),out=[],top=new Set();
+  const it=normIntent(d.intent),date=fmtDate(dk),out=[],top=new Set(),meta=new Map(),LI=withTop?linkIdx():null;
   [['Work','work'],['Life','life']].forEach(([cat,k])=>{
-    it[k].forEach(p=>{if(p.t.trim()){const row=[date,cat,'Intention',p.t.trim(),STLBL[p.s]||'',(p.c||'').trim()];if(p.st)top.add(row);out.push(row);if((p.d||'').trim())out.push([date,cat,'Intention detail',p.d.trim(),'','']);}});
+    it[k].forEach(p=>{if(p.t.trim()){const row=[date,cat,'Intention',p.t.trim(),STLBL[p.s]||'',(p.c||'').trim()];if(p.st)top.add(row);if(withTop){const par=p.pa&&LI.byId[p.pa];meta.set(row,[p.cr||'',p.rs||'',p.cl||'',par?par.p.t:'']);}out.push(row);if((p.d||'').trim())out.push([date,cat,'Intention detail',p.d.trim(),'','']);}});
     it[k+'Extra'].forEach(p=>{if(p.t.trim())out.push([date,cat,'Other thing done',p.t.trim(),'','']);});
     const sm=(it[k+'Summary']||'').trim();if(sm)out.push([date,cat,'Summary',sm,'','']);
     const en=(it[k+'Energy']||'').trim(),dr=(it[k+'Drain']||'').trim();if(en)out.push([date,cat,'Energised me',en,'','']);if(dr)out.push([date,cat,'Did not energise me',dr,'','']);
     if(it[k+'Reviewed'])out.push([date,cat,'Review','Done','','']);
   });
-  return withTop?out.map(r=>[...r,top.has(r)?'Top 3':'']):out;
+  return withTop?out.map(r=>[...r,top.has(r)?'Top 3':'',...(meta.get(r)||['','','',''])]):out;
 }
 
 const DAY_HDR=['Date','Weekday','Day type','Wake','Work start','Work end','Sleep','Work slots done','Work slots total','Life slots done','Life slots total','Work intentions','Life intentions','Work other things done','Life other things done','Work summary','Life summary','Slots well utilised','Total slots','Work slots well utilised','Life slots well utilised','Time review done'];
@@ -3093,7 +3151,7 @@ function closeSettings(){const el=document.getElementById('settings');if(el)el.c
 // ── Priority intentions + end-of-day review ───────────────
 function isP(k){return String(k).startsWith('p:');}                       // 'p:work' / 'p:life' = goals of the period being viewed
 function pts(k){return isP(k)?pGet(k.slice(2)).g:intent[k];}
-function touchList(k){if(isP(k))touchPeriod();else{dirty=true;intentTouched=loadedDk;save();}}
+function touchList(k){linkBump();if(isP(k))touchPeriod();else{dirty=true;intentTouched=loadedDk;save();}}
 function rerenderFor(k){if(isP(k))renderGoals();else renderDayTop();}
 function updIntent(k,v){lastTypeAt=Date.now();intent[k]=v;dirty=true;intentTouched=loadedDk;save();}
 function newPt(k){return/Extra$/.test(k)?{t:''}:{t:'',s:'',c:''};}
@@ -3104,11 +3162,11 @@ function focusPoint(kind,i){const t=document.getElementById(`pt-${kind}-${i}`);i
 function addPoint(kind){
   const L=pts(kind);
   if(L.length&&!L[L.length-1].t.trim()){focusPoint(kind,L.length-1);return;}
-  if(L.length>=MAXPTS)return;
+  if(actCnt(L)>=MAXPTS)return;
   L.push(newPt(kind));touchList(kind);rerenderFor(kind);focusPoint(kind,L.length-1);
 }
 function delPoint(kind,i){pts(kind).splice(i,1);touchList(kind);rerenderFor(kind);}
-function setPointStatus(kind,i,v){const p=pts(kind)[i];if(!p)return;p.s=p.s===v?'':v;touchList(kind);rerenderFor(kind);}
+function setPointStatus(kind,i,v){const p=pts(kind)[i];if(!p)return;p.s=p.s===v?'':v;lifeStamp(p);linkBump();touchList(kind);rerenderFor(kind);}
 function toggleEOD(){eodOpen=!eodOpen;renderDayTop();}
 
 
@@ -3163,7 +3221,7 @@ function setIntTab(t){intTab=t==='hab'?'hab':'int';renderDayTop();}
 
 function toggleNote(kind,i){const k=kind+'|'+i;rvNote[k]=!rvNote[k];rerenderFor(kind);const t=document.getElementById(`rc-${kind}-${i}`);if(t&&rvNote[k])t.focus();}
 function reviewGroup(kind){
-  const L=pts(kind).map((p,i)=>({p,i})).filter(x=>x.p.t.trim());
+  const L=pts(kind).map((p,i)=>({p,i})).filter(x=>x.p.t.trim()&&x.p.s!=='closed');
   if(!L.length)return`<div class="rv-text empty">${isP(kind)?'Nothing written yet':'No intentions set'}</div>`;
   const chip=(i,st,v,ic,l)=>`<button class="rv-chip${st===v?' on-'+v:''}" title="${l}" aria-label="${l}" onclick="setPointStatus('${kind}',${i},'${v}')"><i class="ti ${ic}"></i></button>`;
   return L.map(({p,i})=>{
@@ -3191,24 +3249,24 @@ async function carryFwd(kind,i){
   const src=pts(kind)[i];if(!src||!src.t.trim())return;
   const base=kind.replace('p:',''),tg=carryTarget(kind);
   const origin=src.o||(isP(kind)?periodStartYmd(goalCursor):loadedDk);
-  const item={t:src.t,s:'',c:'',o:origin};if((src.d||'').trim())item.d=src.d;
+  const item={t:src.t,s:'',c:'',o:origin,id:newId(),cr:src.cr||origin};if(src.pa)item.pa=src.pa;if((src.d||'').trim())item.d=src.d;
   const same=L=>L.some(p=>p.t.trim()===src.t.trim()&&(p.o||'')===origin);
   if(tg.type!=='day'){
     const P=periods[tg.key]||(periods[tg.key]=normPeriod(null)),L=P[base].g;
     if(same(L)){toast('Already carried to '+tg.label);return;}
-    if(L.filter(p=>p.t.trim()).length>=MAXPTS){toast(`${tg.label} already has ${MAXPTS} intentions`);return;}
+    if(L.filter(p=>p.t.trim()&&p.s!=='closed').length>=MAXPTS){toast(`${tg.label} already has ${MAXPTS} intentions`);return;}
     L.push(item);touchPeriodKey(tg.key);toast('Carried to '+tg.label+' · pending since '+sinceTxt(origin));return;
   }
   // a day: it may be the open one, another cached one, or one that does not exist yet
   if(tg.key===loadedDk){
     if(same(intent[base])){toast('Already carried to tomorrow');return;}
-    if(intent[base].filter(p=>p.t.trim()).length>=MAXPTS){toast(`Tomorrow already has ${MAXPTS} intentions`);return;}
+    if(intent[base].filter(p=>p.t.trim()&&p.s!=='closed').length>=MAXPTS){toast(`Tomorrow already has ${MAXPTS} intentions`);return;}
     intent[base].push(item);dirty=true;intentTouched=loadedDk;save();renderDayTop();toast('Carried to tomorrow · pending since '+sinceTxt(origin));return;
   }
   if(!uid||!hydrated||(layout2&&!daysHydrated)){toast('Still loading from the cloud — try again in a moment');return;}
   const ex=dayDataFor(tg.key),o=normDayObj(tg.key,ex||{slots:{},dayTimes:{...dayTimes},isHoliday:false}),it=normIntent(ex&&ex.intent);
   if(same(it[base])){toast('Already carried to tomorrow');return;}
-  if(it[base].filter(p=>p.t.trim()).length>=MAXPTS){toast(`Tomorrow already has ${MAXPTS} intentions`);return;}
+  if(it[base].filter(p=>p.t.trim()&&p.s!=='closed').length>=MAXPTS){toast(`Tomorrow already has ${MAXPTS} intentions`);return;}
   it[base].push(item);o.intent=it;
   ls('tm_int_'+tg.key,JSON.stringify(it));
   if(!ex){ls('tm_'+tg.key,'{}');}
@@ -3740,7 +3798,7 @@ function feedSig(str){let h=5381;for(let i=0;i<str.length;i++)h=((h<<5)+h+str.ch
 function buildFeedRows(){
   const dks=[];{const t=new Date();for(let i=34;i>=0;i--){const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()-i);dks.push(ymd(d));}}
   const out=[],H=(sec,hdr)=>out.push([sec,'','',JSON.stringify(hdr)]);
-  H('summary',DAY_HDR);H('review',[...REVIEW_HDR,'Top 3']);H('habits',HABIT_HDR);H('slots',SLOT_HDR);H('goals',GOAL_HDR);
+  H('summary',DAY_HDR);H('review',[...REVIEW_HDR,'Top 3','Created','Resolved','Closed','Parent']);H('habits',HABIT_HDR);H('slots',SLOT_HDR);H('goals',GOAL_HDR);
   let days=0;
   dks.forEach(dk=>{
     const d=dayDataFor(dk);if(!d)return;
@@ -3831,10 +3889,10 @@ function wbBuildPool(){
   }));});
   const out=[],seen=new Set();
   all.filter(dk=>dk<today&&dk>=from).forEach(dk=>{const it=wbIntent(dk);['work','life'].forEach(k=>it[k].forEach(p=>{
-    const t=p.t.trim();if(!t||p.s==='done')return;
+    const t=p.t.trim();if(!t||p.s==='done'||p.s==='closed')return;
     const o=p.o||dk,key=k+'|'+t+'|'+o;
     if(seen.has(key)||doneK.has(key)||planned.has(k+'|'+t))return;
-    seen.add(key);out.push({t,k,o,d:(p.d||'').trim()?p.d:''});
+    seen.add(key);out.push({t,k,o,d:(p.d||'').trim()?p.d:'',cr:p.cr||'',pa:p.pa||''});
   }));});
   return out.slice(0,40);
 }
@@ -3848,8 +3906,8 @@ function wbRender(){
   wbPoolList=wbBuildPool();
   const pool=wbPoolList.map((p,n)=>`<div class="wb-cd" draggable="true" data-pool="${n}"><span class="wb-dot ${p.k}"></span><span class="wb-tx">${esc(p.t)}<small>since ${esc(sinceTxt(p.o))}</small></span></div>`).join('')||'<span class="wb-pl">Nothing unfinished is waiting.</span>';
   const cols=days.map(dk=>{
-    const it=wbIntent(dk),locked=dk<today,L=wbLoad(dk),n=['work','life'].reduce((a,k)=>a+it[k].filter(p=>p.t.trim()).length,0);
-    const cards=['work','life'].map(k=>it[k].map((p,i)=>({p,i,k})).filter(x=>x.p.t.trim()).sort((a,b)=>ptGrp(a.p)-ptGrp(b.p)).map(x=>wbCard(dk,k,x.i,x.p,locked)).join('')).join('');
+    const it=wbIntent(dk),locked=dk<today,L=wbLoad(dk),n=['work','life'].reduce((a,k)=>a+it[k].filter(p=>p.t.trim()&&p.s!=='closed').length,0);
+    const cards=['work','life'].map(k=>it[k].map((p,i)=>({p,i,k})).filter(x=>x.p.t.trim()&&x.p.s!=='closed').sort((a,b)=>ptGrp(a.p)-ptGrp(b.p)).map(x=>wbCard(dk,k,x.i,x.p,locked)).join('')).join('');
     const free=Math.max(0,L.win-L.busy),pct=L.win?Math.min(100,Math.round(L.busy/L.win*100)):0;
     const meet=calIs?`<span>${L.n} meeting${L.n===1?'':'s'} · ${Math.round(L.busy/6)/10}h</span><span>${Math.round(free/6)/10}h free of ${Math.round(L.win/6)/10}h work time</span><div class="wb-bar"><i class="${pct>50?'hi':''}" style="width:${pct}%"></i></div>`:`<span>${n} intention${n===1?'':'s'}</span>`;
     return`<div class="wb-col${locked?' locked':''}" data-day="${dk}"><div class="wb-hd" data-hd="${dk}"><b>${esc(wbLabel(dk))}${dk===today?' · today':''}</b>${meet}</div><div class="wb-cards">${cards}</div></div>`;
@@ -3905,7 +3963,7 @@ async function wbCommit(map){
   updateOverdueBadge();
   return true;
 }
-const wbCount=(it,k)=>it[k].filter(p=>p.t.trim()).length;
+const wbCount=(it,k)=>it[k].filter(p=>p.t.trim()&&p.s!=='closed').length;
 async function wbMove(src,to){
   if(wbBusy)return;wbBusy=true;
   try{
@@ -3917,7 +3975,7 @@ async function wbMove(src,to){
       const it=wbIntent(to);
       if(it[p.k].some(x=>x.t.trim()===p.t&&(x.o||'')===p.o)){wbSay('Already on '+wbLabel(to)+'.');return;}
       if(wbCount(it,p.k)>=MAXPTS){wbSay(wbLabel(to)+' already has '+MAXPTS+' '+p.k+' intentions.');return;}
-      const item={t:p.t,s:'',c:'',o:p.o};if(p.d)item.d=p.d;it[p.k].push(item);
+      const item={t:p.t,s:'',c:'',o:p.o,id:newId(),cr:p.cr||p.o};if(p.pa)item.pa=p.pa;if(p.d)item.d=p.d;it[p.k].push(item);
       if(await wbCommit({[to]:it})){wbSay('Carried "'+p.t+'" to '+wbLabel(to)+'. Saved: '+wbLabel(to)+' only.');wbRender();}
       return;
     }
@@ -3935,7 +3993,7 @@ async function wbMove(src,to){
     const tgtIt=wbIntent(to);
     if(wbCount(tgtIt,src.k)>=MAXPTS){wbSay(wbLabel(to)+' already has '+MAXPTS+' '+src.k+' intentions.');return;}
     srcIt[src.k].splice(src.i,1);
-    const moved={t:item.t,s:'',c:item.c||'',st:item.st};if(item.o)moved.o=item.o;if((item.d||'').trim())moved.d=item.d;
+    const moved={t:item.t,s:'',c:item.c||'',st:item.st};if(item.o)moved.o=item.o;if(item.id)moved.id=item.id;if(item.cr)moved.cr=item.cr;if(item.pa)moved.pa=item.pa;if((item.d||'').trim())moved.d=item.d;
     let note='';
     if(moved.st&&tgtIt[src.k].filter(x=>x.st&&x.t.trim()).length>=3){delete moved.st;note=' Its star was removed because '+wbLabel(to)+' already has 3 top '+src.k+' intentions.';}
     if(!moved.st)delete moved.st;
@@ -4182,8 +4240,9 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 // ── Week / Month / Year intentions: each is written on its own full page ──
 // Intention list used on the Day page and on Week / Month / Year: names outside, an icon opens the full page, new ones are typed in the box at the bottom
 // Display order: starred (top 3) first, then the other open intentions, ticked (done) ones last; each group keeps the order you gave it
-function ptGrp(p){return p.s==='done'?2:(p.st?0:1);}
+function ptGrp(p){return p.s==='closed'?3:p.s==='done'?2:(p.st?0:1);}
 function glOrder(g){const v=g.map((p,i)=>i).filter(i=>g[i].t.trim());return[0,1,2].flatMap(k=>v.filter(i=>ptGrp(g[i])===k));}
+function glClosed(g){return g.map((p,i)=>i).filter(i=>g[i].t.trim()&&g[i].s==='closed');}
 function starPt(key,i){
   const g=pts(key),p=g[i];if(!p)return;
   if(!p.st){if(g.filter(x=>x.st&&x.t.trim()).length>=3){toast('Top 3 is full. Un-star one first.');return;}p.st=1;}
@@ -4192,15 +4251,16 @@ function starPt(key,i){
 }
 function glList(kind,day,empty){
   const key=gKey(kind,day),g=pts(key),vis=glOrder(g),d=day?1:0;
-  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}${g[i].st&&g[i].s!=='done'?' is-top':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}</button><button class="gl-star${g[i].st?' on':''}" onclick="starPt('${key}',${i})" aria-label="${g[i].st?'Remove from top 3':'Add to top 3'}" aria-pressed="${g[i].st?'true':'false'}" title="${g[i].st?'Top 3 — tap to remove':'Mark as one of today\u2019s top 3'}"><span class="star-g">${g[i].st?'\u2605':'\u2606'}</span></button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||ptGrp(g[vis[n-1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||ptGrp(g[vis[n+1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
+  const rows=vis.map((i,n)=>`<div class="gl-row${g[i].s==='done'?' is-done':''}${g[i].st&&g[i].s!=='done'?' is-top':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}${linkTags(g[i])}</button><button class="gl-star${g[i].st?' on':''}" onclick="starPt('${key}',${i})" aria-label="${g[i].st?'Remove from top 3':'Add to top 3'}" aria-pressed="${g[i].st?'true':'false'}" title="${g[i].st?'Top 3 — tap to remove':'Mark as one of today\u2019s top 3'}"><span class="star-g">${g[i].st?'\u2605':'\u2606'}</span></button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||ptGrp(g[vis[n-1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||ptGrp(g[vis[n+1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>`).join('');
+  const cl=glClosed(g),closedBox=cl.length?`<details class="gl-closed"><summary>Closed (${cl.length})</summary>${cl.map(i=>`<div class="gl-row is-closed"><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}<small class="cl-meta">Closed ${esc(sinceTxt(g[i].cl)||'')}${g[i].why?' \u00b7 '+esc(g[i].why):''}</small></button></div>`).join('')}</details>`:'';
   const full=vis.length>=MAXPTS;
-  return (rows||`<div class="rv-text empty" style="padding:10px 12px">${esc(empty)}</div>`)+(full?'':`<div class="gl-add"><input class="gl-in" id="gla-${key}" maxlength="200" enterkeyhint="done" placeholder="Add intention…" onkeydown="if(event.key==='Enter'){event.preventDefault();glAdd('${kind}',${d},this)}" onblur="glAdd('${kind}',${d},this,1)"><button class="gl-plus" onmousedown="event.preventDefault()" onclick="glAdd('${kind}',${d},this.previousElementSibling)" aria-label="Add"><i class="ti ti-plus"></i></button></div>`);
+  return (rows||(cl.length?'':`<div class="rv-text empty" style="padding:10px 12px">${esc(empty)}</div>`))+closedBox+(full?'':`<div class="gl-add"><input class="gl-in" id="gla-${key}" maxlength="200" enterkeyhint="done" placeholder="Add intention…" onkeydown="if(event.key==='Enter'){event.preventDefault();glAdd('${kind}',${d},this)}" onblur="glAdd('${kind}',${d},this,1)"><button class="gl-plus" onmousedown="event.preventDefault()" onclick="glAdd('${kind}',${d},this.previousElementSibling)" aria-label="Add"><i class="ti ti-plus"></i></button></div>`);
 }
 function glAdd(kind,day,el,fromBlur){
   const txt=el.value.trim();if(!txt)return;
   const key=gKey(kind,day),g=pts(key);
-  if(g.filter(p=>p.t.trim()).length>=MAXPTS){toast(`Up to ${MAXPTS} intentions`);return;}
-  el.value='';g.push({t:txt,s:'',c:''});touchList(key);if(!day)savePeriods();
+  if(g.filter(p=>p.t.trim()&&p.s!=='closed').length>=MAXPTS){toast(`Up to ${MAXPTS} intentions`);return;}
+  el.value='';g.push(stampNew({t:txt,s:'',c:''}));touchList(key);if(!day)savePeriods();
   rerenderFor(key);
   if(!fromBlur)setTimeout(()=>{const n=document.getElementById('gla-'+key);if(n)n.focus();},30);
 }
@@ -4211,7 +4271,7 @@ function openGoalEdit(kind,i,day){
   day=day?1:0;
   if(!day&&!goalCursor)goalCursor=curKey(goalType,new Date());
   const g=pts(gKey(kind,day)),ex=i>=0&&g[i],cur=ex?g[i].t:'',det=ex?(g[i].d||''):'',m=KMETA[kind];
-  if(!ex&&g.filter(p=>p.t.trim()).length>=MAXPTS){toast(`Up to ${MAXPTS} intentions`);return;}
+  if(!ex&&g.filter(p=>p.t.trim()&&p.s!=='closed').length>=MAXPTS){toast(`Up to ${MAXPTS} intentions`);return;}
   ged={kind,day,i:ex?i:-1,orig:cur,origD:det};
   document.getElementById('ged-title').textContent=day?'Day intention':`${{week:'Week',month:'Month',year:'Year'}[keyType(goalCursor)]} intention`;
   document.getElementById('ged-sub').textContent=`${m.lbl} · ${day?new Date(dateKey()+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'short'}):periodLabel(goalCursor).main}`;
@@ -4219,20 +4279,157 @@ function openGoalEdit(kind,i,day){
   t.maxLength=Math.max(200,cur.length);t.value=cur;t.placeholder=`Name it, e.g. "Launch onboarding flow"`;d.value=det;
   document.getElementById('ged-nav').innerHTML=(ged.i>=0?'<button class="rvp-del" onclick="gedDelete()"><i class="ti ti-trash"></i> Delete</button>':'<button class="btn-secondary" onclick="gedSave(true)">Save &amp; add another</button>')+'<button class="btn-primary" onclick="gedSave(false)"><i class="ti ti-check"></i> Save</button>';
   document.getElementById('gedit').classList.add('open');
+  gedP=null;gedRender();
   setTimeout(()=>{const f=ged&&ged.i>=0?d:t;f.focus();f.setSelectionRange(f.value.length,f.value.length);},60);
 }
 function gedSave(again){
   if(!ged)return;
   const key=gKey(ged.kind,ged.day),g=pts(key),txt=document.getElementById('ged-text').value.trim(),det=document.getElementById('ged-detail').value.trim(),k=ged.kind,day=ged.day;let changed=false;
-  if(ged.i<0){if(txt||det){g.push({t:txt||det.split('\n')[0].slice(0,80),s:'',c:'',...(det?{d:det}:{})});changed=true;}}   // details with no name: use the first line as the name
+  if(ged.i<0){if(txt||det){g.push(stampNew({t:txt||det.split('\n')[0].slice(0,80),s:'',c:'',...(det?{d:det}:{})}));changed=true;}}   // details with no name: use the first line as the name
   else if(g[ged.i]){
     if(!txt&&!det){g.splice(ged.i,1);changed=true;}
     else if(txt!==ged.orig||det!==ged.origD){g[ged.i].t=txt||g[ged.i].t;if(det)g[ged.i].d=det;else delete g[ged.i].d;changed=true;}
   }
   if(changed){touchList(key);if(!day)savePeriods();}
-  document.getElementById('gedit').classList.remove('open');ged=null;
+  document.getElementById('gedit').classList.remove('open');ged=null;gedP=null;
   rerenderFor(key);
   if(again&&changed)setTimeout(()=>openGoalEdit(k,-1,day),50);
+}
+// ── Goal editor: created / resolved / closed, parent link, subtasks ──
+let gedP=null;   // open picker: {mode:'parent'|'child', lvl:'d'|'w'|'m'|'y', key, k, msg}
+const LV_RANK={d:0,w:1,m:2,y:3},LV_NAME={d:'Day',w:'Week',m:'Month',y:'Year'},LV_TYPE={w:'week',m:'month',y:'year'};
+function gedItem(){if(!ged||ged.i<0)return null;return pts(gKey(ged.kind,ged.day))[ged.i]||null;}
+function gedLvl(){return ged.day?'d':goalCursor[0];}
+function gedDate(){return ged.day?loadedDk:ymd(periodRange(goalCursor).s);}
+function gedSave2(){const key=gKey(ged.kind,ged.day);touchList(key);if(!ged.day)savePeriods();linkBump();rerenderFor(key);}
+function perKeyFor(l,dk){const [y,m,d]=dk.split('-').map(Number);return curKey(LV_TYPE[l],new Date(y,m-1,d));}
+function perShift(l,key,n){   // the previous / next period of the same level (a day for 'd')
+  if(l==='d'){const [y,m,d]=key.split('-').map(Number);return ymd(new Date(y,m-1,d+n));}
+  const s=periodRange(key).s;
+  if(l==='w')return curKey('week',new Date(s.getFullYear(),s.getMonth(),s.getDate()+7*n));
+  if(l==='m')return curKey('month',new Date(s.getFullYear(),s.getMonth()+n,1));
+  return curKey('year',new Date(s.getFullYear()+n,s.getMonth(),1));
+}
+function perLabel(l,key){if(l==='d'){const [y,m,d]=key.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'});}const pl=periodLabel(key);return l==='w'?pl.main+' \u00b7 '+pl.sub.split(' \u00b7')[0]:pl.main;}
+function perOverlap(l,key,rng){   // does this period overlap the parent's range? (rng = {s,e} dates)
+  const a=l==='d'?(()=>{const [y,m,d]=key.split('-').map(Number);const x=new Date(y,m-1,d);return{s:x,e:x};})():periodRange(key);
+  return a.e>=rng.s&&a.s<=rng.e;
+}
+function gedRender(){
+  const box=document.getElementById('ged-life');if(!box||!ged)return;
+  const it=gedItem();
+  if(!it){box.innerHTML=`<div class="ged-hint">Save it first. Then you can resolve or close it, link it to a parent, or add subtasks.</div>`;return;}
+  const L=linkIdx(),lv=gedLvl(),fd=x=>x?esc(sinceTxt(x)):'\u2014';
+  const par=it.pa&&L.byId[it.pa],kids=(it.id&&L.kids[it.id])||[];
+  let h='<div class="ged-life">';
+  h+=`<div class="ged-row"><span>Created</span><b>${it.cr?fd(it.cr):(it.o?'Carried from '+fd(it.o):'\u2014')}</b></div>`;
+  if(it.s==='done')h+=`<div class="ged-row"><span>Resolved</span><b>${fd(it.rs)}</b><button class="btn-secondary" onclick="gedAct('reopen')">Reopen</button></div>`;
+  else if(it.s==='closed')h+=`<div class="ged-row"><span>Closed</span><b>${fd(it.cl)}${it.why?' \u00b7 '+esc(it.why):''}</b><button class="btn-secondary" onclick="gedAct('reopen')">Reopen</button></div>`;
+  else h+=`<div class="ged-row"><button class="btn-primary" onclick="gedAct('resolve')"><i class="ti ti-check"></i> Resolve</button><button class="btn-secondary" onclick="gedCloseAsk()"><i class="ti ti-circle-x"></i> Close</button></div><div id="ged-closebox"></div>`;
+  if(lv!=='y'){
+    h+=`<div class="ged-row"><span>Parent</span>`+(par?`<b>${esc(par.p.t)} \u00b7 ${esc(par.lvl)}${par.sc==='p'?' \u00b7 '+esc(periodLabel(par.key).main):''}</b><button class="btn-secondary" onclick="gedPick('parent')">Change</button><button class="btn-secondary" onclick="gedUnlink()">Unlink</button>`:(it.pa?`<b>(parent not found)</b><button class="btn-secondary" onclick="gedUnlink()">Unlink</button>`:`<button class="btn-secondary" onclick="gedPick('parent')"><i class="ti ti-link"></i> Link to a parent</button>`))+`</div>`;
+  }
+  if(lv!=='d'){
+    const act=kids.filter(x=>x.p.s!=='closed'),dn=act.filter(x=>x.p.s==='done').length;
+    h+=`<div class="ged-row"><span>Subtasks</span><b>${kids.length?`${dn} of ${act.length} done${kids.length>act.length?' \u00b7 '+(kids.length-act.length)+' closed':''}`:'none yet'}</b><button class="btn-secondary" onclick="gedPick('child')"><i class="ti ti-plus"></i> Add subtask</button></div>`;
+    if(kids.length)h+=`<div class="ged-kids">${kids.map(x=>`<div class="ged-kid${x.p.s==='closed'?' cl':''}"><span class="kg">${x.p.s==='done'?'\u2713':x.p.s==='closed'?'\u00d7':'\u25cb'}</span><span class="kt">${esc(x.p.t)}</span><span class="kl">${esc(x.lvl)} \u00b7 ${esc(x.sc==='d'?sinceTxt(x.key):periodLabel(x.key).main)}</span></div>`).join('')}</div>`;
+    if(it.s==='done'&&act.length&&dn<act.length)h+=`<div class="ged-hint">${act.length-dn} subtask${act.length-dn===1?' is':'s are'} still open.</div>`;
+    else if(it.s!=='done'&&it.s!=='closed'&&act.length&&dn===act.length)h+=`<div class="ged-hint">All subtasks are done. You can resolve this one now.</div>`;
+  }
+  if(gedP)h+=gedPickHtml(it);
+  h+='</div>';box.innerHTML=h;
+}
+function gedAct(a){
+  const it=gedItem();if(!it)return;
+  if(a==='resolve'){it.s='done';lifeStamp(it);}
+  else if(a==='reopen'){it.s='';lifeStamp(it);}
+  else if(a==='close'){
+    const w=document.getElementById('ged-why'),why=w?w.value.trim().slice(0,120):'';
+    const kids=(it.id&&linkIdx().kids[it.id]||[]).filter(x=>x.p.s!=='closed'&&x.p.s!=='done');
+    it.s='closed';lifeStamp(it);if(why)it.why=why;
+    if(kids.length&&confirm('Also close its '+kids.length+' open subtask'+(kids.length===1?'':'s')+'?\nOK = close them too, Cancel = keep them open.'))gedCloseKids(kids);
+  }
+  gedSave2();gedRender();
+}
+function gedCloseAsk(){const b=document.getElementById('ged-closebox');if(!b)return;b.innerHTML=`<div class="ged-row"><input class="gl-in" id="ged-why" maxlength="120" placeholder="Why close it? (optional)"><button class="btn-primary" onclick="gedAct('close')">Close it</button></div>`;const w=document.getElementById('ged-why');if(w)w.focus();}
+// closes subtasks that live in other lists: periods through their own save, days through the day save
+async function gedCloseKids(kids){
+  const days={};
+  kids.forEach(e=>{
+    if(e.sc==='p'){const live=periods[e.key]&&periods[e.key][e.k].g[e.i];if(live&&live.id===e.p.id){live.s='closed';lifeStamp(live);touchPeriodKey(e.key);}}
+    else(days[e.key]=days[e.key]||[]).push(e);
+  });
+  for(const dk of Object.keys(days)){
+    if(dk===loadedDk){days[dk].forEach(e=>{const live=intent[e.k][e.i];if(live&&live.id===e.p.id){live.s='closed';lifeStamp(live);}});dirty=true;intentTouched=loadedDk;save();renderDayTop();}
+    else{const it=wbIntent(dk);days[dk].forEach(e=>{const live=it[e.k][e.i];if(live&&live.id===e.p.id){live.s='closed';lifeStamp(live);}});await wbCommit({[dk]:it});}
+  }
+  linkBump();if(ged)gedRender();
+}
+function gedUnlink(){const it=gedItem();if(!it)return;delete it.pa;gedP=null;gedSave2();gedRender();}
+function gedPick(mode){
+  const it=gedItem();if(!it)return;
+  const lv=gedLvl(),r=LV_RANK[lv];
+  if(mode==='parent'){
+    const up=['w','m','y'].filter(l=>LV_RANK[l]>r);if(!up.length)return;
+    gedP={mode,lvl:up[0],key:perKeyFor(up[0],gedDate()),k:ged.kind};
+  }else{
+    const down=['y','m','w','d'].filter(l=>LV_RANK[l]<r);if(!down.length)return;
+    const l=down[0],rng=periodRange(goalCursor);   // the next level down, e.g. a year's subtasks are due by month
+    const t0=new Date();let key=l==='d'?ymd(t0):perKeyFor(l,ymd(t0));
+    if(!perOverlap(l,key,rng))key=l==='d'?ymd(rng.s):perKeyFor(l,ymd(rng.s));
+    gedP={mode,lvl:l,key,k:ged.kind,msg:''};
+  }
+  gedRender();
+}
+function gedPickLvl(l){if(!gedP)return;const it=gedItem();const rng=gedP.mode==='child'?periodRange(goalCursor):null;gedP.lvl=l;
+  if(gedP.mode==='parent')gedP.key=perKeyFor(l,gedDate());
+  else{const t0=ymd(new Date());let key=l==='d'?t0:perKeyFor(l,t0);if(!perOverlap(l,key,rng))key=l==='d'?ymd(rng.s):perKeyFor(l,ymd(rng.s));gedP.key=key;}
+  gedP.msg='';gedRender();}
+function gedPickShift(n){
+  if(!gedP)return;const nk=perShift(gedP.lvl,gedP.key,n);
+  if(gedP.mode==='child'&&!perOverlap(gedP.lvl,nk,periodRange(goalCursor)))return;   // subtasks stay inside the parent's period
+  gedP.key=nk;gedP.msg='';gedRender();
+}
+function gedPickHtml(it){
+  const lv=gedLvl(),r=LV_RANK[lv],P=gedP;
+  const lvls=P.mode==='parent'?['w','m','y'].filter(l=>LV_RANK[l]>r):['y','m','w','d'].filter(l=>LV_RANK[l]<r);
+  let h=`<div class="ged-pick"><div class="ged-pk-hd"><b>${P.mode==='parent'?'Link to a parent':'Add a subtask'}</b><button class="btn-secondary" onclick="gedP=null;gedRender()">Done</button></div>`;
+  h+=`<div class="ged-pk-lv">${lvls.map(l=>`<button class="ged-lvb${P.lvl===l?' on':''}" onclick="gedPickLvl('${l}')">${P.mode==='parent'?LV_NAME[l]:'Due by '+LV_NAME[l].toLowerCase()}</button>`).join('')}</div>`;
+  h+=`<div class="ged-pk-nav"><button class="icon-btn" onclick="gedPickShift(-1)" aria-label="Previous"><i class="ti ti-chevron-left"></i></button><b>${esc(perLabel(P.lvl,P.key))}</b><button class="icon-btn" onclick="gedPickShift(1)" aria-label="Next"><i class="ti ti-chevron-right"></i></button></div>`;
+  if(P.mode==='parent'){
+    const PP=periods[P.key];
+    const rows=PP?['work','life'].flatMap(k=>PP[k].g.map((p,i)=>({p,k,i})).filter(x=>x.p.t.trim()&&x.p.s!=='closed'&&!(x.p.id&&x.p.id===it.id))):[];
+    h+=rows.length?`<div class="ged-pk-list">${rows.map(x=>`<button class="ged-pk-it${it.pa&&x.p.id===it.pa?' on':''}" onclick="gedPickSel('${P.key}','${x.k}',${x.i})"><span class="wb-dot ${x.k==='work'?'work':'life'}"></span>${esc(x.p.t)}</button>`).join('')}</div>`:`<div class="ged-hint">Nothing written in this ${LV_NAME[P.lvl].toLowerCase()} yet. Use the arrows to look at another one.</div>`;
+  }else{
+    h+=`<div class="ged-row"><select class="field-input" id="ged-ck" style="max-width:110px"><option value="work"${P.k==='work'?' selected':''}>Work</option><option value="life"${P.k==='life'?' selected':''}>Life</option></select><input class="gl-in" id="ged-ct" maxlength="200" placeholder="Subtask name\u2026" onkeydown="if(event.key==='Enter'){event.preventDefault();gedChildAdd()}"><button class="btn-primary" onclick="gedChildAdd()">Add</button></div>`;
+    if(P.msg)h+=`<div class="ged-hint">${esc(P.msg)}</div>`;
+  }
+  return h+'</div>';
+}
+function gedPickSel(key,k,i){
+  const it=gedItem();if(!it)return;
+  const live=periods[key]&&periods[key][k].g[i];if(!live)return;
+  if(!live.id){live.id=newId();touchPeriodKey(key);}   // parents get a permanent id the first time something links to them
+  it.pa=live.id;gedP=null;gedSave2();gedRender();
+}
+async function gedChildAdd(){
+  const it=gedItem(),P=gedP;if(!it||!P)return;
+  const ti=document.getElementById('ged-ct'),txt=(ti&&ti.value||'').trim();if(!txt)return;
+  const k=(document.getElementById('ged-ck')||{}).value==='life'?'life':'work';P.k=k;
+  if(!it.id){it.id=newId();gedSave2();}                      // the parent gets its permanent id first
+  const child=stampNew({t:txt,s:'',c:''});child.pa=it.id;
+  const lblp=perLabel(P.lvl,P.key);
+  if(P.lvl==='d'){
+    const dk=P.key;
+    if(dk===loadedDk){if(actCnt(intent[k])>=MAXPTS){P.msg=lblp+' already has '+MAXPTS+' '+k+' intentions.';gedRender();return;}intent[k].push(child);dirty=true;intentTouched=loadedDk;save();renderDayTop();}
+    else{const di=wbIntent(dk);if(actCnt(di[k])>=MAXPTS){P.msg=lblp+' already has '+MAXPTS+' '+k+' intentions.';gedRender();return;}di[k].push(child);if(!(await wbCommit({[dk]:di}))){P.msg='Could not save to the cloud. Nothing was added.';gedRender();return;}}
+  }else{
+    const PP=periods[P.key]||(periods[P.key]=normPeriod(null));
+    if(actCnt(PP[k].g)>=MAXPTS){P.msg=lblp+' already has '+MAXPTS+' '+k+' intentions.';gedRender();return;}
+    PP[k].g.push(child);touchPeriodKey(P.key);
+  }
+  linkBump();P.msg='Added to '+lblp+'.';rerenderFor(gKey(ged.kind,ged.day));gedRender();
+  const n=document.getElementById('ged-ct');if(n)n.focus();
 }
 function closeGedit(){if(ged)gedSave(false);}   // closing never loses what was typed
 function gedDelete(){
