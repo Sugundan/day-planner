@@ -270,11 +270,11 @@ function emailRange_(kind, from, to) {
 
   // quick numbers for the email body
   var line = function (cat) {
-    var n = { t: 0, Achieved: 0, Partly: 0, Missed: 0 };
+    var n = { t: 0, Achieved: 0, Partly: 0, Missed: 0, Closed: 0 };
     (data.review || []).forEach(function (r) {
       if (r[1] === cat && r[2] === 'Intention') { n.t++; if (n[r[4]] !== undefined) n[r[4]]++; }
     });
-    return cat + ' intentions: ' + n.t + ' set · ' + n.Achieved + ' achieved · ' + n.Partly + ' partly · ' + n.Missed + ' missed · ' + (n.t - n.Achieved - n.Partly - n.Missed) + ' not marked';
+    return cat + ' intentions: ' + n.t + ' set · ' + n.Achieved + ' achieved · ' + n.Partly + ' partly · ' + n.Missed + ' missed · ' + n.Closed + ' closed · ' + (n.t - n.Achieved - n.Partly - n.Missed - n.Closed) + ' not marked';
   };
   var tn = 0, ta = 0;
   (data.review || []).forEach(function (r) { if (r[2] === 'Intention' && r[6] === 'Top 3') { tn++; if (r[4] === 'Achieved') ta++; } });
