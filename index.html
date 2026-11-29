@@ -392,6 +392,9 @@ body.desk #ideal-container{display:block}
 .gl-subtx{flex:1;min-width:0;overflow-wrap:anywhere}
 .gl-subdone{margin:2px 0}
 .gl-subdone summary{font-size:12px;color:var(--text2);cursor:pointer;padding:3px 0}
+.gl-submv{border:none;background:transparent;cursor:pointer;color:var(--text3);font-size:14px;padding:2px 3px}
+.gl-submv:disabled{opacity:.25;cursor:default}
+.kidp[role=button]{cursor:pointer}
 .gl-subdel{border:none;background:transparent;cursor:pointer;color:var(--text3);font-size:14px;padding:2px 4px}
 .gl-subadd{display:flex;gap:6px;align-items:center;margin:4px 0}
 .gl-closed{margin:6px 0 0;border-top:0.5px solid var(--border);padding-top:4px}
@@ -1226,7 +1229,8 @@ const MAXPTS=25;
 const KMETA={work:{lbl:'Work',ic:'ti-briefcase',ph:'What must move forward at work today…'},life:{lbl:'Life',ic:'ti-home',ph:'What matters most outside work today…'}};
 let lastAutoToday=null; // the "today" we auto-set in the date picker
 const PT_ST=['done','partial','missed','closed'];
-let subOpen=null;   // which intention has its "add a subtask" box open: 'key|index'
+let subExp=new Set();   // intentions whose subtasks are open (keyed by day/period + list + text, so reordering does not mix them up)
+function subK(key,p){return (isP(key)?goalCursor:loadedDk)+'|'+key+'|'+p.t;}
 function normPts(a,oldTxt,oldSt){
   if(Array.isArray(a))return a.map(x=>{const o={t:String((x&&x.t)||''),s:PT_ST.includes(x&&x.s)?x.s:'',c:String((x&&x.c)||'')};if(x&&x.d)o.d=String(x.d);if(x&&/^\d{4}-\d{2}-\d{2}$/.test(x.o||''))o.o=x.o;if(x&&x.st)o.st=1;
     if(x&&/^\d{4}-\d{2}-\d{2}$/.test(x.cl||''))o.cl=x.cl;
@@ -4227,22 +4231,30 @@ function closePoint(key,i){
   touchList(key);rerenderFor(key);
 }
 function subFocus(){setTimeout(()=>{const e=document.getElementById('sub-in');if(e)e.focus();},60);}
-function subToggle(key,i){subOpen=subOpen===key+'|'+i?null:key+'|'+i;rerenderFor(key);if(subOpen)subFocus();}
+function subToggle(key,i){const p=pts(key)[i];if(!p)return;const k=subK(key,p);if(subExp.has(k))subExp.delete(k);else subExp.add(k);rerenderFor(key);if(subExp.has(k))subFocus();}
 function subAdd(key,i){
   const p=pts(key)[i],el=document.getElementById('sub-in');if(!p||!el)return;
   const t=el.value.trim();if(!t)return;
   p.sub=p.sub||[];if(p.sub.length>=20){toast('Up to 20 subtasks');return;}
-  p.sub.push({t:t.slice(0,200),s:''});touchList(key);rerenderFor(key);subFocus();
+  p.sub.push({t:t.slice(0,200),s:''});subExp.add(subK(key,p));touchList(key);rerenderFor(key);subFocus();
 }
 function subTick(key,i,n){const p=pts(key)[i];if(!p||!p.sub||!p.sub[n])return;p.sub[n].s=p.sub[n].s==='done'?'':'done';touchList(key);rerenderFor(key);}
+function subMove(key,i,n,d){
+  const p=pts(key)[i];if(!p||!p.sub)return;
+  const grp=x=>x.s==='done';let j=n+d;
+  while(j>=0&&j<p.sub.length&&grp(p.sub[j])!==grp(p.sub[n]))j+=d;
+  if(j<0||j>=p.sub.length)return;
+  const t=p.sub[n];p.sub[n]=p.sub[j];p.sub[j]=t;touchList(key);rerenderFor(key);
+}
 function subDel(key,i,n){const p=pts(key)[i];if(!p||!p.sub)return;p.sub.splice(n,1);if(!p.sub.length)delete p.sub;touchList(key);rerenderFor(key);}
-function subTag(p){const a=p.sub||[];return a.length?`<span class="kidp${a.every(x=>x.s==='done')?' all':''}">${a.filter(x=>x.s==='done').length}/${a.length} subtasks</span>`:'';}
+function subTag(p,key,i){const a=p.sub||[];if(!a.length)return'';const ex=subExp.has(subK(key,p));return`<span class="kidp${a.every(x=>x.s==='done')?' all':''}" role="button" tabindex="0" onclick="event.stopPropagation();subToggle('${key}',${i})" onkeydown="if(event.key==='Enter'){event.stopPropagation();subToggle('${key}',${i})}" aria-expanded="${ex}">${a.filter(x=>x.s==='done').length}/${a.length} subtasks ${ex?'\u25B4':'\u25BE'}</span>`;}
 function glSubs(key,i,p){
-  const a=p.sub||[],open=subOpen===key+'|'+i;
-  if(!a.length&&!open)return'';
-  const row=(x,n)=>`<div class="gl-sub${x.s==='done'?' done':''}"><button class="gl-subtick" onclick="subTick('${key}',${i},${n})" aria-label="${x.s==='done'?'Mark not done':'Mark done'}">${x.s==='done'?'\u2611':'\u2610'}</button><span class="gl-subtx">${esc(x.t)}</span><button class="gl-subdel" onclick="subDel('${key}',${i},${n})" aria-label="Delete subtask"><i class="ti ti-x"></i></button></div>`;
+  const a=p.sub||[];
+  if(!subExp.has(subK(key,p)))return'';   // subtasks show only while the intention is open
+  const mv=(n,d)=>{let j=n+d;while(j>=0&&j<a.length&&(a[j].s==='done')!==(a[n].s==='done'))j+=d;return j>=0&&j<a.length;};
+  const row=(x,n)=>`<div class="gl-sub${x.s==='done'?' done':''}"><button class="gl-subtick" onclick="subTick('${key}',${i},${n})" aria-label="${x.s==='done'?'Mark not done':'Mark done'}">${x.s==='done'?'\u2611':'\u2610'}</button><span class="gl-subtx">${esc(x.t)}</span><button class="gl-submv" ${mv(n,-1)?'':'disabled'} onclick="subMove('${key}',${i},${n},-1)" aria-label="Move subtask up"><i class="ti ti-chevron-up"></i></button><button class="gl-submv" ${mv(n,1)?'':'disabled'} onclick="subMove('${key}',${i},${n},1)" aria-label="Move subtask down"><i class="ti ti-chevron-down"></i></button><button class="gl-subdel" onclick="subDel('${key}',${i},${n})" aria-label="Delete subtask"><i class="ti ti-x"></i></button></div>`;
   const todo=a.map((x,n)=>x.s==='done'?'':row(x,n)).join(''),dn=a.map((x,n)=>x.s==='done'?row(x,n):'').join(''),nd=a.filter(x=>x.s==='done').length;
-  return`<div class="gl-subs">${todo}${nd?`<details class="gl-subdone"><summary>Done (${nd})</summary>${dn}</details>`:''}${open?`<div class="gl-subadd"><input class="gl-in" id="sub-in" maxlength="200" enterkeyhint="done" placeholder="Add a subtask\u2026" onkeydown="if(event.key==='Enter'){event.preventDefault();subAdd('${key}',${i})}"><button class="gl-plus" onclick="subAdd('${key}',${i})" aria-label="Add subtask"><i class="ti ti-plus"></i></button></div>`:''}</div>`;
+  return`<div class="gl-subs">${todo}${nd?`<details class="gl-subdone"><summary>Done (${nd})</summary>${dn}</details>`:''}<div class="gl-subadd"><input class="gl-in" id="sub-in" maxlength="200" enterkeyhint="done" placeholder="Add a subtask\u2026" onkeydown="if(event.key==='Enter'){event.preventDefault();subAdd('${key}',${i})}"><button class="gl-plus" onclick="subAdd('${key}',${i})" aria-label="Add subtask"><i class="ti ti-plus"></i></button></div></div>`;
 }
 function starPt(key,i){
   const g=pts(key),p=g[i];if(!p)return;
@@ -4252,7 +4264,7 @@ function starPt(key,i){
 }
 function glList(kind,day,empty){
   const key=gKey(kind,day),g=pts(key),vis=glOrder(g),d=day?1:0;
-  const rows=vis.map((i,n)=>`<div class="gl-item${g[i].st&&g[i].s!=='done'?' is-top':''}"><div class="gl-row${g[i].s==='done'?' is-done':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}${subTag(g[i])}</button><button class="gl-star${g[i].st?' on':''}" onclick="starPt('${key}',${i})" aria-label="${g[i].st?'Remove from top 3':'Add to top 3'}" aria-pressed="${g[i].st?'true':'false'}" title="${g[i].st?'Top 3 — tap to remove':'Mark as one of today\u2019s top 3'}"><span class="star-g">${g[i].st?'\u2605':'\u2606'}</span></button><button class="gl-ico" onclick="subToggle('${key}',${i})" aria-label="Add a subtask" title="Add a subtask"><i class="ti ti-list-check"></i></button><button class="gl-ico" onclick="closePoint('${key}',${i})" aria-label="Close this intention" title="Close it (drop it without achieving it)"><i class="ti ti-circle-x"></i></button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||ptGrp(g[vis[n-1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||ptGrp(g[vis[n+1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>${glSubs(key,i,g[i])}</div>`).join('');
+  const rows=vis.map((i,n)=>`<div class="gl-item${g[i].st&&g[i].s!=='done'?' is-top':''}"><div class="gl-row${g[i].s==='done'?' is-done':''}"><button class="gl-tick${g[i].s==='done'?' on':''}" onclick="setPointStatus('${key}',${i},'done')" aria-label="${g[i].s==='done'?'Mark not done':'Mark done'}" aria-pressed="${g[i].s==='done'?'true':'false'}" title="${g[i].s==='done'?'Done — tap to undo':'Tick when done'}"><i class="ti ti-check"></i></button><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}${g[i].s==='done'?'':sinceTag(g[i])}${subTag(g[i],key,i)}</button><button class="gl-star${g[i].st?' on':''}" onclick="starPt('${key}',${i})" aria-label="${g[i].st?'Remove from top 3':'Add to top 3'}" aria-pressed="${g[i].st?'true':'false'}" title="${g[i].st?'Top 3 — tap to remove':'Mark as one of today\u2019s top 3'}"><span class="star-g">${g[i].st?'\u2605':'\u2606'}</span></button><button class="gl-ico" onclick="subToggle('${key}',${i})" aria-label="Add a subtask" title="Add a subtask"><i class="ti ti-list-check"></i></button><button class="gl-ico" onclick="closePoint('${key}',${i})" aria-label="Close this intention" title="Close it (drop it without achieving it)"><i class="ti ti-circle-x"></i></button><button class="gl-open${(g[i].d||'').trim()?' has':''}" onclick="openGoalEdit('${kind}',${i},${d})" aria-label="Open intention" title="${(g[i].d||'').trim()?'Open details':'Add details'}"><i class="ti ti-file-text"></i></button><span class="gl-ord"><button class="pt-mv" ${(n===0||ptGrp(g[vis[n-1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},-1,${d})" aria-label="Move up"><i class="ti ti-chevron-up"></i></button><button class="pt-mv" ${(n===vis.length-1||ptGrp(g[vis[n+1]])!==ptGrp(g[i]))?'disabled':''} onclick="gMove('${kind}',${i},1,${d})" aria-label="Move down"><i class="ti ti-chevron-down"></i></button></span></div>${glSubs(key,i,g[i])}</div>`).join('');
   const cl=glClosed(g),closedBox=cl.length?`<details class="gl-closed"><summary>Closed (${cl.length})</summary>${cl.map(i=>`<div class="gl-row is-closed"><button class="gl-txt" onclick="openGoalEdit('${kind}',${i},${d})">${esc(g[i].t)}<small class="cl-meta">Closed ${esc(sinceTxt(g[i].cl)||'')}</small></button><button class="gl-ico" onclick="closePoint('${key}',${i})" aria-label="Reopen" title="Reopen"><i class="ti ti-rotate-clockwise"></i></button></div>`).join('')}</details>`:'';
   const full=vis.length>=MAXPTS;
   return (rows||(cl.length?'':`<div class="rv-text empty" style="padding:10px 12px">${esc(empty)}</div>`))+closedBox+(full?'':`<div class="gl-add"><input class="gl-in" id="gla-${key}" maxlength="200" enterkeyhint="done" placeholder="Add intention…" onkeydown="if(event.key==='Enter'){event.preventDefault();glAdd('${kind}',${d},this)}" onblur="glAdd('${kind}',${d},this,1)"><button class="gl-plus" onmousedown="event.preventDefault()" onclick="glAdd('${kind}',${d},this.previousElementSibling)" aria-label="Add"><i class="ti ti-plus"></i></button></div>`);
