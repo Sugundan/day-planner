@@ -390,6 +390,8 @@ body.desk #ideal-container{display:block}
 .gl-subtick{border:none;background:transparent;cursor:pointer;font-size:17px;line-height:1;padding:2px;color:var(--text2)}
 .gl-sub.done .gl-subtick{color:var(--green)}.gl-sub.done .gl-subtx{text-decoration:line-through;color:var(--text3)}
 .gl-subtx{flex:1;min-width:0;overflow-wrap:anywhere}
+.ged-subl{margin:4px 0 0;padding:0;border-left:none}
+.ged-subs .ged-hint{font-size:12px;color:var(--text2);margin:12px 0 0}
 .gl-subdone{margin:2px 0}
 .gl-subdone summary{font-size:12px;color:var(--text2);cursor:pointer;padding:3px 0}
 .gl-submv{border:none;background:transparent;cursor:pointer;color:var(--text3);font-size:14px;padding:2px 3px}
@@ -1026,6 +1028,7 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
         <div class="rvp-count" id="ged-sub"></div>
         <div class="field-label" style="margin-top:6px">Name</div>
         <textarea class="field-input ged-name" id="ged-text" rows="2" maxlength="200"></textarea>
+        <div id="ged-subs" class="ged-subs"></div>
         <div class="field-label" style="margin-top:14px">Details</div>
         <textarea class="rvp-write" id="ged-detail" maxlength="4000" style="margin-top:0" placeholder="Describe this intention: why it matters, the steps, how you will know it is done…"></textarea>
         <div class="rvp-nav" id="ged-nav"></div>
@@ -4232,11 +4235,14 @@ function closePoint(key,i){
 }
 function subFocus(){setTimeout(()=>{const e=document.getElementById('sub-in');if(e)e.focus();},60);}
 function subToggle(key,i){const p=pts(key)[i];if(!p)return;const k=subK(key,p);if(subExp.has(k))subExp.delete(k);else subExp.add(k);rerenderFor(key);if(subExp.has(k))subFocus();}
+function subAddText(key,i,text){
+  const p=pts(key)[i],t=String(text||'').trim();if(!p||!t)return false;
+  p.sub=p.sub||[];if(p.sub.length>=20){toast('Up to 20 subtasks');return false;}
+  p.sub.push({t:t.slice(0,200),s:''});touchList(key);rerenderFor(key);return true;
+}
 function subAdd(key,i){
   const p=pts(key)[i],el=document.getElementById('sub-in');if(!p||!el)return;
-  const t=el.value.trim();if(!t)return;
-  p.sub=p.sub||[];if(p.sub.length>=20){toast('Up to 20 subtasks');return;}
-  p.sub.push({t:t.slice(0,200),s:''});subExp.add(subK(key,p));touchList(key);rerenderFor(key);subFocus();
+  if(subAddText(key,i,el.value)){subExp.add(subK(key,p));rerenderFor(key);subFocus();}
 }
 function subTick(key,i,n){const p=pts(key)[i];if(!p||!p.sub||!p.sub[n])return;p.sub[n].s=p.sub[n].s==='done'?'':'done';touchList(key);rerenderFor(key);}
 function subMove(key,i,n,d){
@@ -4290,7 +4296,8 @@ function openGoalEdit(kind,i,day){
   document.getElementById('ged-sub').textContent=`${m.lbl} · ${day?new Date(dateKey()+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'short'}):periodLabel(goalCursor).main}`;
   const t=document.getElementById('ged-text'),d=document.getElementById('ged-detail');
   t.maxLength=Math.max(200,cur.length);t.value=cur;t.placeholder=`Name it, e.g. "Launch onboarding flow"`;d.value=det;
-  document.getElementById('ged-nav').innerHTML=(ged.i>=0?'<button class="rvp-del" onclick="gedDelete()"><i class="ti ti-trash"></i> Delete</button>':'<button class="btn-secondary" onclick="gedSave(true)">Save &amp; add another</button>')+'<button class="btn-primary" onclick="gedSave(false)"><i class="ti ti-check"></i> Save</button>';
+  document.getElementById('ged-nav').innerHTML=(ged.i>=0?'<button class="rvp-del" onclick="gedDelete()"><i class="ti ti-trash"></i> Delete</button><button class="btn-secondary" onclick="gedClose()">'+(ex.s==='closed'?'<i class="ti ti-rotate-clockwise"></i> Reopen':'<i class="ti ti-circle-x"></i> Close')+'</button>':'<button class="btn-secondary" onclick="gedSave(true)">Save &amp; add another</button>')+'<button class="btn-primary" onclick="gedSave(false)"><i class="ti ti-check"></i> Save</button>';
+  gedDoneOpen=false;gedSubsRender();
   document.getElementById('gedit').classList.add('open');
   setTimeout(()=>{const f=ged&&ged.i>=0?d:t;f.focus();f.setSelectionRange(f.value.length,f.value.length);},60);
 }
@@ -4306,6 +4313,34 @@ function gedSave(again){
   document.getElementById('gedit').classList.remove('open');ged=null;
   rerenderFor(key);
   if(again&&changed)setTimeout(()=>openGoalEdit(k,-1,day),50);
+}
+// ── Editor sheet: subtasks and Close / Reopen for the intention that is open ──
+let gedDoneOpen=false;
+function subMvOk(a,n,d){let j=n+d;while(j>=0&&j<a.length&&(a[j].s==='done')!==(a[n].s==='done'))j+=d;return j>=0&&j<a.length;}
+function gedSubsRender(){
+  const box=document.getElementById('ged-subs');if(!box)return;
+  if(!ged){box.innerHTML='';return;}
+  if(ged.i<0){box.innerHTML='<div class="ged-hint">Save it first, then you can add subtasks.</div>';return;}
+  const p=pts(gKey(ged.kind,ged.day))[ged.i];if(!p){box.innerHTML='';return;}
+  const a=p.sub||[],nd=a.filter(x=>x.s==='done').length;
+  const row=(x,n)=>`<div class="gl-sub${x.s==='done'?' done':''}"><button class="gl-subtick" onclick="gedSubTick(${n})" aria-label="${x.s==='done'?'Mark not done':'Mark done'}">${x.s==='done'?'\u2611':'\u2610'}</button><span class="gl-subtx">${esc(x.t)}</span><button class="gl-submv" ${subMvOk(a,n,-1)?'':'disabled'} onclick="gedSubMove(${n},-1)" aria-label="Move subtask up"><i class="ti ti-chevron-up"></i></button><button class="gl-submv" ${subMvOk(a,n,1)?'':'disabled'} onclick="gedSubMove(${n},1)" aria-label="Move subtask down"><i class="ti ti-chevron-down"></i></button><button class="gl-subdel" onclick="gedSubDel(${n})" aria-label="Delete subtask"><i class="ti ti-x"></i></button></div>`;
+  const todo=a.map((x,n)=>x.s==='done'?'':row(x,n)).join(''),dn=a.map((x,n)=>x.s==='done'?row(x,n):'').join('');
+  box.innerHTML=`<div class="field-label" style="margin-top:14px">Subtasks${a.length?` \u00b7 ${nd}/${a.length} done`:''}</div><div class="gl-subs ged-subl">${todo}${nd?`<details class="gl-subdone"${gedDoneOpen?' open':''} ontoggle="gedDoneOpen=this.open"><summary>Done (${nd})</summary>${dn}</details>`:''}<div class="gl-subadd"><input class="gl-in" id="ged-sub-in" maxlength="200" enterkeyhint="done" placeholder="Add a subtask\u2026" onkeydown="if(event.key==='Enter'){event.preventDefault();gedSubAdd()}"><button class="gl-plus" onclick="gedSubAdd()" aria-label="Add subtask"><i class="ti ti-plus"></i></button></div></div>`;
+}
+function gedSubDo(fn){if(!ged||ged.i<0)return;fn(gKey(ged.kind,ged.day),ged.i);gedSubsRender();}
+function gedSubTick(n){gedSubDo((k,i)=>subTick(k,i,n));}
+function gedSubMove(n,d){gedSubDo((k,i)=>subMove(k,i,n,d));}
+function gedSubDel(n){gedSubDo((k,i)=>subDel(k,i,n));}
+function gedSubAdd(){
+  if(!ged||ged.i<0)return;const el=document.getElementById('ged-sub-in');if(!el)return;
+  if(subAddText(gKey(ged.kind,ged.day),ged.i,el.value)){gedSubsRender();const e=document.getElementById('ged-sub-in');if(e)e.focus();}
+}
+// Close (drop) or reopen this intention. What you typed in the name and details is saved first.
+function gedClose(){
+  if(!ged||ged.i<0)return;
+  const key=gKey(ged.kind,ged.day),i=ged.i;
+  gedSave(false);
+  if(pts(key)[i])closePoint(key,i);
 }
 function closeGedit(){if(ged)gedSave(false);}   // closing never loses what was typed
 function gedDelete(){
