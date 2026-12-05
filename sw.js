@@ -1,5 +1,5 @@
 /* Planner — Service Worker (offline support) */
-const CACHE = 'day-planner-v109';
+const CACHE = 'day-planner-v110';
 const ASSETS = [
   './',
   './index.html',

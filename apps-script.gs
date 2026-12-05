@@ -290,7 +290,7 @@ function emailRange_(kind, from, to) {
     ? '"Review my month: what I achieved, what kept slipping and why, habit consistency, work and life balance, energy patterns, and the 3 biggest changes to make next month."'
     : '"Review my week (Mon–Sat): what I achieved, what slipped and why, how work and life balanced. Then help me plan next week: what to carry forward and the top 3 priorities for Work and for Life."';
   var body = [
-    'Planner data for ' + fmt(range.from) + ' to ' + fmt(range.to),
+    'Planner & Diary data for ' + fmt(range.from) + ' to ' + fmt(range.to),
     asOf ? '(data last sent from the app: ' + Utilities.formatDate(new Date(asOf), tz, 'EEE d MMM, h:mm a') + ')' : '',
     '',
     line('Work'),
@@ -308,15 +308,15 @@ function emailRange_(kind, from, to) {
   ]).join('\n');
 
   var subject = kind === 'month'
-    ? 'Planner monthly data · ' + Utilities.formatDate(new Date(range.from + 'T12:00:00'), tz, 'MMMM yyyy')
-    : 'Planner weekly data · ' + fmt(range.from) + ' – ' + fmt(range.to);
+    ? 'Planner & Diary monthly data · ' + Utilities.formatDate(new Date(range.from + 'T12:00:00'), tz, 'MMMM yyyy')
+    : 'Planner & Diary weekly data · ' + fmt(range.from) + ' – ' + fmt(range.to);
   MailApp.sendEmail({ to: WEEKLY_EMAIL || Session.getEffectiveUser().getEmail(), subject: subject, body: body, attachments: attachments });
   props.setProperty(lastKey, String(Date.now()));
   return 'success: sent';
 }
 
 function mailFailed_(what, r) {
-  MailApp.sendEmail(WEEKLY_EMAIL || Session.getEffectiveUser().getEmail(), 'Planner ' + what + ' email did not send',
+  MailApp.sendEmail(WEEKLY_EMAIL || Session.getEffectiveUser().getEmail(), 'Planner & Diary ' + what + ' email did not send',
     r + '\n\nOpen the planner app once and use Settings → Planner emails → Email now.');
 }
 

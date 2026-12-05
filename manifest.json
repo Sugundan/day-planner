@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Planner",
-  "short_name": "Planner",
+  "name": "Planner & Diary",
+  "short_name": "Planner & Diary",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",
