@@ -75,6 +75,12 @@ function doPost(e) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(tabName);
 
+    // overwrite = true: the app sends the complete, current data for this tab, so start it empty (no duplicates)
+    if (data.overwrite === true) {
+      if (rows.length < 2) return out('error: refusing to overwrite with empty data');
+      if (sheet) sheet.clear();
+    }
+
     // replace = true is used by the daily backup: keep the previous copy
     // as "<tab> (previous)", then start the tab fresh.
     if (data.replace === true && rows.length > 0) {
@@ -157,7 +163,7 @@ function doGet(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
   }
-  return out('Planner receiver v2 is running. (weekly email v1) (calendar v1) ' + (ACCESS_KEY ? '(access key required)' : 'WARNING: no access key set.'));
+  return out('Planner receiver v2 is running. (weekly email v1) (calendar v1) (overwrite v1) ' + (ACCESS_KEY ? '(access key required)' : 'WARNING: no access key set.'));
 }
 
 function out(msg) {
