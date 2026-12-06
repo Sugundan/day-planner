@@ -993,7 +993,7 @@ body.day-loading #sec-slots,body.day-loading #sec-intent{pointer-events:none;opa
     <div id="day-top"></div>
   </div>
 
-  <!-- SUMMARY (every intention, newest first) -->
+  <!-- SUMMARY (habits only) -->
   <div class="section" id="sec-summary">
     <div class="sub-tabs">
       <button class="sub-tab on-all" id="sv-all" onclick="setSumView('all')"><i class="ti ti-layout-list"></i> All</button>
@@ -3257,8 +3257,8 @@ async function carryFwd(kind,i){
 
 
 // ── Summary: every intention of every day, week, month and year, newest first ──
-let sumView='all',sumType='all',sumLimit=30;
-const SUM_TYPES=[['all','All'],['day','Days'],['week','Weeks'],['month','Months'],['year','Years'],['habits','Habits']];
+let sumView='all',sumType='habits',sumLimit=30;   // Summary shows habits only
+const SUM_TYPES=[['habits','Habits']];
 function setSumView(v){sumView=v;sumLimit=30;renderSummary();}
 function setSumType(t){sumType=t;sumLimit=30;renderSummary();}
 function sumMore(){sumLimit+=30;renderSummary();}
@@ -3302,7 +3302,7 @@ function renderSummary(){
   const body=document.getElementById('summary-body');if(!body)return;
   if(layout2&&daysHydrated&&!allLoaded&&!sumLoading){sumLoading=true;ensureAllDays().then(()=>{sumLoading=false;if(document.getElementById('sec-summary').classList.contains('on'))renderSummary();}).catch(()=>{sumLoading=false;});}
   ['all','work','life'].forEach(k=>{const b=document.getElementById('sv-'+k);if(b)b.className='sub-tab'+(sumView===k?' on-'+k:'');});
-  document.getElementById('sum-types').innerHTML=SUM_TYPES.map(([k,l])=>`<button class="${sumType===k?'on':''}" onclick="setSumType('${k}')">${l}</button>`).join('');
+  document.getElementById('sum-types').style.display='none';
   if(sumType==='habits'){body.innerHTML=habSummaryHtml()+((layout2&&!allLoaded)?'<div class="sum-load">Loading older days…</div>':'');return;}
   const all=sumEntries(),groups=sumType==='all'?['day','week','month','year']:[sumType],names={day:'Days',week:'Weeks',month:'Months',year:'Years'};
   let h='',any=false;
