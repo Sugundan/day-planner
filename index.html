@@ -891,7 +891,6 @@ body{background:var(--bg3)}
 button,a,input,select,textarea,[onclick],.nav-tab,.vb,.sub-tab{touch-action:manipulation}
 html{-webkit-text-size-adjust:100%;scroll-behavior:auto;overscroll-behavior-y:none}
 *{transition-duration:.12s!important;transition-timing-function:var(--ease)!important}
-.card,.scard,.sum-card,.time-card{content-visibility:auto;contain-intrinsic-size:auto 88px}
 html,body{font-feature-settings:'tnum' 1,'cv11' 1;letter-spacing:-.011em;-webkit-font-smoothing:antialiased}
 
 /* header + nav */
@@ -2462,6 +2461,13 @@ function toggleBar(label,icon,state,fn){
 
 function renderSched(){
   const el=document.getElementById('sched-container');if(!el)return;
+  // keep the reader's place: remember scroll + the field being typed in, restore after the list is rebuilt
+  const _y=window.scrollY||document.documentElement.scrollTop||0;
+  let _f=null;const _ae=document.activeElement;
+  if(_ae&&_ae.classList&&_ae.classList.contains('sta')&&el.contains(_ae)){
+    const _row=_ae.closest('[data-t]');
+    if(_row)_f={t:_row.dataset.t,i:[..._row.querySelectorAll('.sta')].indexOf(_ae),a:_ae.selectionStart,b:_ae.selectionEnd};
+  }
   applyRecurring();
   buildSlots();
   let h=calCardHtml();
@@ -2512,6 +2518,15 @@ function renderSched(){
   renderDayTop();
   updateOverdueBadge();
   renderMiniCal();
+  // size the boxes now (not next frame) so the page never shrinks, then put the view and cursor back
+  el.querySelectorAll('.sta').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px';});
+  if(_y)window.scrollTo(0,_y);
+  if(_f){
+    const _r=[...el.querySelectorAll('[data-t]')].find(r=>r.dataset.t===_f.t);
+    const _t=_r&&_r.querySelectorAll('.sta')[_f.i];
+    if(_t){try{_t.focus({preventScroll:true});if(_f.a!=null)_t.setSelectionRange(_f.a,_f.b);}catch(x){}}
+  }
+  if(_y)requestAnimationFrame(()=>{if(Math.abs((window.scrollY||0)-_y)>2)window.scrollTo(0,_y);});
 }
 
 function setSchedView(v){
