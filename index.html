@@ -949,6 +949,45 @@ body.desk #mini-cal{background:var(--bg);border:1px solid var(--border)}
 /* scrollbars + selection */
 ::selection{background:var(--accent-bg)}
 *{scrollbar-width:thin;scrollbar-color:var(--border2) transparent}
+
+/* slots: quiet fields that blend into the row until focused */
+.srow .sta{background:transparent;border-color:transparent;border-radius:10px}
+.srow .sta:hover{background:var(--bg2)}
+.srow .sta:focus{background:var(--bg);border-color:var(--accent)}
+
+/* ── Palette fix: no black chips, no grey-on-white; soft blue tint instead ── */
+:root{
+  --bg:#ffffff;--bg2:#eef3fd;--bg3:#f2f6fe;
+  --border:rgba(52,84,160,.11);--border2:rgba(52,84,160,.20);
+  --accent:#3b6fe8;--accent-bg:#e4edff;--accent-dim:#2f5bd0;--accent-txt:#2b58d0;
+  --grad:linear-gradient(135deg,#5b8cf5,#3b6fe8);
+  --lift:0 1px 2px rgba(40,70,140,.05),0 6px 18px rgba(40,70,140,.07);
+  --ring:0 0 0 3px rgba(59,111,232,.20);
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#171b27;--bg2:#1f2434;--bg3:#101420;
+  --border:rgba(160,185,255,.10);--border2:rgba(160,185,255,.20);
+  --accent:#86a5ff;--accent-bg:#1e2a4d;--accent-dim:#a9bfff;--accent-txt:#a9bfff;--on-accent:#0b1430;
+}}
+html,body{background:var(--bg3)!important}
+/* chips: white pills with a soft outline; active = blue, never black */
+.sub-tab,.vb{background:var(--bg);border:1px solid var(--border2);color:var(--text2)}
+.sub-tab.on-all,.vb.on{background:var(--accent)!important;color:#fff!important;border-color:transparent;box-shadow:0 4px 12px rgba(59,111,232,.28)}
+@media(prefers-color-scheme:dark){.sub-tab.on-all,.vb.on{color:#0b1430!important}}
+.sub-tab.on-work,.vb.on-work{box-shadow:0 4px 12px rgba(255,138,76,.30)}
+.sub-tab.on-life,.vb.on-life{box-shadow:0 4px 12px rgba(20,184,166,.28)}
+/* fields: white with a soft blue outline instead of grey blocks */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),select,textarea,.field-input,.int-field,.sta{background:var(--bg);border:1px solid var(--border2)}
+.srow .sta{background:var(--bg);border:1px solid var(--border)}
+.srow .sta:hover{background:var(--bg);border-color:var(--border2)}
+.srow .sta:focus{border-color:var(--accent)}
+.dn-arrow,.icon-btn,.btn-secondary,.btn-sm{background:var(--bg);border:1px solid var(--border2)}
+.nav{background:var(--bg2)}
+body.desk .nav-tab.on{background:var(--accent-bg);color:var(--accent-txt)}
+.nav-tab.on i{color:var(--accent)}
+.btn-primary,.sel-btns .su-done,.apply-btn{background:var(--accent);box-shadow:0 1px 2px rgba(20,23,31,.10),0 6px 16px rgba(59,111,232,.30)}
+.int-work{border-left:3px solid #ff8a4c}.int-life{border-left:3px solid #14b8a6}
+#toast{background:#22305a;color:#fff}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
